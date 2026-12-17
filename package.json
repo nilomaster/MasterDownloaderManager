@@ -2,10 +2,13 @@
   "name": "master-downloader-manager",
   "version": "0.1.0",
   "description": "Gerenciador de downloads multi-conexao estilo IDM",
-  "main": "dist/index.js",
+  "main": "dist/electron/main.js",
   "type": "commonjs",
   "scripts": {
-    "build": "tsc",
+    "build:main": "tsc",
+    "build:renderer": "tsc -p tsconfig.renderer.json && vite build",
+    "build": "tsc && tsc -p tsconfig.renderer.json && vite build",
+    "start": "npm run build && electron .",
     "test": "tsc && node --test dist/test/*.test.js",
     "clean": "node -e \"require('fs').rmSync('dist', { recursive: true, force: true })\""
   },
@@ -18,6 +21,16 @@
   "license": "MIT",
   "devDependencies": {
     "@types/node": "^22.0.0",
-    "typescript": "^5.8.0"
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "electron": "^45.8.0",
+    "typescript": "^5.8.0",
+    "vite": "^8.4.4"
+  },
+  "dependencies": {
+    "lucide-react": "^1.93.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
   }
 }
