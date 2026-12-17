@@ -2,6 +2,7 @@ import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, shell } from 'ele
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createDefaultConfig, DownloadEngine } from '../core/downloadEngine';
+import { QueueScheduler } from '../core/queueScheduler';
 import { BrowserId, DownloadOptions, DownloadProgress, EngineConfig } from '../core/types';
 import { BrowserBridgeServer } from './browserBridge';
 import {
@@ -10,6 +11,7 @@ import {
   resolveExtensionDirectory,
 } from './browserDetector';
 import { ClipboardWatcher } from './clipboardWatcher';
+import { cancelPendingShutdown, executeQueueCompleteAction } from './powerActions';
 import { AppTray, createTrayIcon } from './tray';
 
 let mainWindow: BrowserWindow | null = null;
@@ -17,6 +19,7 @@ let engine: DownloadEngine | null = null;
 let appTray: AppTray | null = null;
 let clipboardWatcher: ClipboardWatcher | null = null;
 let browserBridge: BrowserBridgeServer | null = null;
+let queueScheduler: QueueScheduler | null = null;
 let currentConfig: EngineConfig = createDefaultConfig();
 let isQuitting = false;
 
@@ -80,6 +83,9 @@ async function setupEngine(): Promise<DownloadEngine> {
     sendToRenderer('mdm:event:queue-state', running);
     appTray?.refreshMenu();
   });
+  instance.on('queue-completed', () => {
+    executeQueueCompleteAction(currentConfig.schedule.onQueueCompleteAction);
+  });
 
   return instance;
 }
@@ -139,6 +145,8 @@ function registerIpcHandlers(): void {
     });
     currentConfig = merged;
     await saveConfigFile(merged);
+    engine?.setSpeedLimit(merged.maxSpeedBytesPerSec);
+    queueScheduler?.updateConfig(merged.schedule);
     clipboardWatcher?.setCategories(merged.categories);
     clipboardWatcher?.setEnabled(merged.monitorClipboard);
     if (merged.enableBrowserIntegration) {
@@ -198,6 +206,10 @@ function registerIpcHandlers(): void {
 
   ipcMain.handle('mdm:open-file', async (_evt, filePath: string) => {
     await shell.openPath(filePath);
+  });
+
+  ipcMain.handle('mdm:cancel-shutdown', () => {
+    cancelPendingShutdown();
   });
 }
 
@@ -297,6 +309,12 @@ app.whenReady().then(async () => {
     void browserBridge.start().catch(() => undefined);
   }
 
+  queueScheduler = new QueueScheduler(currentConfig.schedule, {
+    onStartQueue: () => engine?.startQueue(),
+    onStopQueue: () => void engine?.stopQueue(),
+  });
+  queueScheduler.start();
+
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) {
       void createWindow();
@@ -308,6 +326,7 @@ app.whenReady().then(async () => {
 
 app.on('before-quit', () => {
   isQuitting = true;
+  queueScheduler?.stop();
   clipboardWatcher?.stop();
   void browserBridge?.stop();
   appTray?.destroy();

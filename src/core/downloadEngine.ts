@@ -6,6 +6,7 @@ import path from 'node:path';
 import { DEFAULT_CATEGORIES, resolveCategoryByFileName, resolveCategoryFolder } from './categories';
 import { DownloadTask } from './downloadTask';
 import { MetadataStore } from './metadataStore';
+import { TokenBucketLimiter } from './rateLimiter';
 import {
   DownloadCategoryId,
   DownloadOptions,
@@ -24,6 +25,7 @@ export interface DownloadEngineEvents {
   'task-error': (error: Error, record: DownloadRecord) => void;
   'task-removed': (id: string) => void;
   'queue-state': (running: boolean) => void;
+  'queue-completed': () => void;
 }
 
 export function createDefaultConfig(overrides: Partial<EngineConfig> = {}): EngineConfig {
@@ -35,6 +37,7 @@ export function createDefaultConfig(overrides: Partial<EngineConfig> = {}): Engi
     tempDir,
     defaultConnections: overrides.defaultConnections ?? 8,
     maxConcurrentDownloads: overrides.maxConcurrentDownloads ?? 3,
+    maxSpeedBytesPerSec: overrides.maxSpeedBytesPerSec ?? 0,
     userAgent: overrides.userAgent ?? 'MasterDownloaderManager/0.1 (Windows NT 10.0; Win64; x64)',
     maxRetries: overrides.maxRetries ?? 3,
     retryDelayMs: overrides.retryDelayMs ?? 1000,
@@ -53,6 +56,14 @@ export function createDefaultConfig(overrides: Partial<EngineConfig> = {}): Engi
       'opera-gx': true,
       brave: true,
     },
+    schedule: {
+      enabled: false,
+      startTime: '23:00',
+      stopEnabled: false,
+      stopTime: '06:00',
+      onQueueCompleteAction: 'none',
+      ...(overrides.schedule ?? {}),
+    },
     categories: overrides.categories ?? DEFAULT_CATEGORIES,
   };
 }
@@ -60,15 +71,28 @@ export function createDefaultConfig(overrides: Partial<EngineConfig> = {}): Engi
 export class DownloadEngine extends EventEmitter {
   private readonly config: EngineConfig;
   private readonly store: MetadataStore;
+  private readonly rateLimiter: TokenBucketLimiter;
   private readonly tasks = new Map<string, DownloadTask>();
   private readonly order: string[] = [];
   private readonly activeIds = new Set<string>();
   private queueRunning = false;
+  private queueHadWork = false;
 
   constructor(configOverrides: Partial<EngineConfig> = {}) {
     super();
     this.config = createDefaultConfig(configOverrides);
     this.store = new MetadataStore(this.config.tempDir);
+    this.rateLimiter = new TokenBucketLimiter(this.config.maxSpeedBytesPerSec);
+  }
+
+  setSpeedLimit(bytesPerSec: number): void {
+    const normalized = Math.max(0, Math.round(bytesPerSec));
+    this.config.maxSpeedBytesPerSec = normalized;
+    this.rateLimiter.setRate(normalized);
+  }
+
+  getSpeedLimit(): number {
+    return this.rateLimiter.getRate();
   }
 
   override on<K extends keyof DownloadEngineEvents>(
@@ -365,7 +389,15 @@ export class DownloadEngine extends EventEmitter {
         break;
       }
 
+      this.queueHadWork = true;
       this.launchTask(nextId);
+    }
+
+    if (this.activeIds.size === 0 && this.queueHadWork) {
+      this.queueHadWork = false;
+      this.queueRunning = false;
+      this.emit('queue-state', false);
+      this.emit('queue-completed');
     }
   }
 
@@ -373,7 +405,10 @@ export class DownloadEngine extends EventEmitter {
     record: DownloadRecord,
     overrides?: { maxRetries?: number; retryDelayMs?: number; requestTimeoutMs?: number }
   ): DownloadTask {
-    const task = new DownloadTask(record, this.config, this.store, overrides);
+    const task = new DownloadTask(record, this.config, this.store, {
+      ...overrides,
+      rateLimiter: this.rateLimiter,
+    });
 
     task.on('progress', (progress) => {
       this.emit('task-progress', progress);

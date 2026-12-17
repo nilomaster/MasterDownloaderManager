@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   Archive,
   CheckCircle2,
+  Clock,
   FileText,
   Film,
   Folder,
@@ -27,6 +28,7 @@ import {
 import { AddUrlModal } from './components/AddUrlModal';
 import { DetailsModal } from './components/DetailsModal';
 import { OptionsModal } from './components/OptionsModal';
+import { SchedulerModal } from './components/SchedulerModal';
 import { formatBytes, formatDate, formatEta, formatSpeed, formatStatusLabel } from './formatters';
 
 type SidebarFilter =
@@ -45,6 +47,7 @@ export const App: React.FC = () => {
   const [showAddModal, setShowAddModal] = useState(false);
   const [prefillUrl, setPrefillUrl] = useState('');
   const [showOptionsModal, setShowOptionsModal] = useState(false);
+  const [showSchedulerModal, setShowSchedulerModal] = useState(false);
   const [detailsId, setDetailsId] = useState<string | null>(null);
   const [openMenu, setOpenMenu] = useState<string | null>(null);
 
@@ -380,6 +383,11 @@ export const App: React.FC = () => {
           <span>Opcoes</span>
         </button>
 
+        <button type="button" className="toolbar-btn" onClick={() => setShowSchedulerModal(true)}>
+          <Clock size={22} color="#a855f7" />
+          <span>Agendar</span>
+        </button>
+
         <div className="toolbar-sep" />
 
         <button
@@ -591,6 +599,8 @@ export const App: React.FC = () => {
         <span>
           Total: {downloads.length} | Ativos: {activeDownloads.length} | Fila:{' '}
           {queueRunning ? 'Em execucao' : 'Parada'}
+          {config?.maxSpeedBytesPerSec ? ` | Limite: ${formatSpeed(config.maxSpeedBytesPerSec)}` : ''}
+          {config?.schedule.enabled ? ` | Agendado: ${config.schedule.startTime}` : ''}
         </span>
         <span>
           {totalSpeed > 0 ? `Velocidade total: ${formatSpeed(totalSpeed)}` : 'Pronto'}
@@ -614,6 +624,14 @@ export const App: React.FC = () => {
         <OptionsModal
           config={config}
           onClose={() => setShowOptionsModal(false)}
+          onSave={handleSaveConfig}
+        />
+      )}
+
+      {showSchedulerModal && config && (
+        <SchedulerModal
+          config={config}
+          onClose={() => setShowSchedulerModal(false)}
           onSave={handleSaveConfig}
         />
       )}

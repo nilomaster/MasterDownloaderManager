@@ -7,6 +7,7 @@ import { pipeline } from 'node:stream/promises';
 import { resolveCategoryByFileName, resolveCategoryFolder } from './categories';
 import { probeRemoteFile } from './httpProbe';
 import { MetadataStore } from './metadataStore';
+import { TokenBucketLimiter } from './rateLimiter';
 import {
   DownloadProgress,
   DownloadRecord,
@@ -35,6 +36,7 @@ export class DownloadTask extends EventEmitter {
   private readonly maxRetries: number;
   private readonly retryDelayMs: number;
   private readonly requestTimeoutMs: number;
+  private readonly rateLimiter?: TokenBucketLimiter;
 
   private abortController: AbortController | null = null;
   private activePromise: Promise<DownloadRecord> | null = null;
@@ -48,7 +50,12 @@ export class DownloadTask extends EventEmitter {
     record: DownloadRecord,
     config: EngineConfig,
     store: MetadataStore,
-    overrides?: { maxRetries?: number; retryDelayMs?: number; requestTimeoutMs?: number }
+    overrides?: {
+      maxRetries?: number;
+      retryDelayMs?: number;
+      requestTimeoutMs?: number;
+      rateLimiter?: TokenBucketLimiter;
+    }
   ) {
     super();
     this.record = record;
@@ -57,6 +64,7 @@ export class DownloadTask extends EventEmitter {
     this.maxRetries = overrides?.maxRetries ?? config.maxRetries;
     this.retryDelayMs = overrides?.retryDelayMs ?? config.retryDelayMs;
     this.requestTimeoutMs = overrides?.requestTimeoutMs ?? config.requestTimeoutMs;
+    this.rateLimiter = overrides?.rateLimiter;
   }
 
   override on<K extends keyof DownloadTaskEvents>(event: K, listener: DownloadTaskEvents[K]): this {
@@ -455,12 +463,20 @@ export class DownloadTask extends EventEmitter {
       });
 
       const nodeStream = Readable.fromWeb(response.body as unknown as import('node:stream/web').ReadableStream);
-      nodeStream.on('data', (chunk: Buffer) => {
-        segment.downloaded += chunk.length;
-        this.record.downloadedBytes = this.computeDownloadedBytes();
-      });
-
-      await pipeline(nodeStream, fileStream, { signal });
+      if (this.rateLimiter) {
+        const throttle = this.rateLimiter.createTransform(signal);
+        throttle.on('data', (chunk: Buffer) => {
+          segment.downloaded += chunk.length;
+          this.record.downloadedBytes = this.computeDownloadedBytes();
+        });
+        await pipeline(nodeStream, throttle, fileStream, { signal });
+      } else {
+        nodeStream.on('data', (chunk: Buffer) => {
+          segment.downloaded += chunk.length;
+          this.record.downloadedBytes = this.computeDownloadedBytes();
+        });
+        await pipeline(nodeStream, fileStream, { signal });
+      }
 
       if (expectedLength !== null && segment.downloaded < expectedLength) {
         throw new Error(
