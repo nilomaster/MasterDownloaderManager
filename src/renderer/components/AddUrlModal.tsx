@@ -3,16 +3,18 @@ import { DownloadOptions } from '../../core/types';
 
 interface AddUrlModalProps {
   defaultConnections: number;
+  initialUrl?: string;
   onClose: () => void;
   onSubmit: (options: DownloadOptions, startNow: boolean) => Promise<void>;
 }
 
 export const AddUrlModal: React.FC<AddUrlModalProps> = ({
   defaultConnections,
+  initialUrl = '',
   onClose,
   onSubmit,
 }) => {
-  const [url, setUrl] = useState('');
+  const [url, setUrl] = useState(initialUrl);
   const [useAuth, setUseAuth] = useState(false);
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');

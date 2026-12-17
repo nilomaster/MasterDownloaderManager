@@ -18,6 +18,8 @@ export const OptionsModal: React.FC<OptionsModalProps> = ({ config, onClose, onS
   const [userAgent, setUserAgent] = useState(config.userAgent);
   const [duplicatePolicy, setDuplicatePolicy] = useState<DuplicatePolicy>(config.duplicatePolicy);
   const [maxRetries, setMaxRetries] = useState(config.maxRetries);
+  const [monitorClipboard, setMonitorClipboard] = useState(config.monitorClipboard);
+  const [minimizeToTray, setMinimizeToTray] = useState(config.minimizeToTray);
   const [saving, setSaving] = useState(false);
 
   const pickFolder = async (current: string, setter: (v: string) => void) => {
@@ -38,6 +40,8 @@ export const OptionsModal: React.FC<OptionsModalProps> = ({ config, onClose, onS
         userAgent,
         duplicatePolicy,
         maxRetries,
+        monitorClipboard,
+        minimizeToTray,
       });
       onClose();
     } finally {
@@ -97,10 +101,22 @@ export const OptionsModal: React.FC<OptionsModalProps> = ({ config, onClose, onS
           {tab === 'geral' && (
             <div className="fieldset-box">
               <strong>Comportamento do aplicativo</strong>
-              <p style={{ margin: 0, color: '#4b5563' }}>
-                Motor HTTP/HTTPS multi-conexao ativo para Windows. As alteracoes feitas aqui sao
-                salvas localmente no perfil do usuario.
-              </p>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
+                <input
+                  type="checkbox"
+                  checked={monitorClipboard}
+                  onChange={(e) => setMonitorClipboard(e.target.checked)}
+                />
+                <span>Capturar URLs de download da area de transferencia (Clipboard)</span>
+              </label>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
+                <input
+                  type="checkbox"
+                  checked={minimizeToTray}
+                  onChange={(e) => setMinimizeToTray(e.target.checked)}
+                />
+                <span>Minimizar para a bandeja do sistema ao fechar a janela</span>
+              </label>
               <div className="form-row">
                 <label style={{ minWidth: 160 }}>Downloads simultaneos na fila</label>
                 <input

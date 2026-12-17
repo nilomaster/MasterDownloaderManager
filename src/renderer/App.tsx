@@ -43,6 +43,7 @@ export const App: React.FC = () => {
   const [filter, setFilter] = useState<SidebarFilter>('all');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [showAddModal, setShowAddModal] = useState(false);
+  const [prefillUrl, setPrefillUrl] = useState('');
   const [showOptionsModal, setShowOptionsModal] = useState(false);
   const [detailsId, setDetailsId] = useState<string | null>(null);
   const [openMenu, setOpenMenu] = useState<string | null>(null);
@@ -99,6 +100,10 @@ export const App: React.FC = () => {
       }),
       window.mdmApi.onQueueState((running) => {
         setQueueRunning(running);
+      }),
+      window.mdmApi.onOpenAddUrl((url) => {
+        setPrefillUrl(url);
+        setShowAddModal(true);
       }),
     ];
 
@@ -594,8 +599,13 @@ export const App: React.FC = () => {
 
       {showAddModal && (
         <AddUrlModal
+          key={prefillUrl || 'manual'}
           defaultConnections={config?.defaultConnections ?? 8}
-          onClose={() => setShowAddModal(false)}
+          initialUrl={prefillUrl}
+          onClose={() => {
+            setShowAddModal(false);
+            setPrefillUrl('');
+          }}
           onSubmit={handleAddUrl}
         />
       )}

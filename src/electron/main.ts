@@ -3,9 +3,15 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createDefaultConfig, DownloadEngine } from '../core/downloadEngine';
 import { DownloadOptions, DownloadProgress, EngineConfig } from '../core/types';
+import { ClipboardWatcher } from './clipboardWatcher';
+import { AppTray, createTrayIcon } from './tray';
 
 let mainWindow: BrowserWindow | null = null;
 let engine: DownloadEngine | null = null;
+let appTray: AppTray | null = null;
+let clipboardWatcher: ClipboardWatcher | null = null;
+let currentConfig: EngineConfig = createDefaultConfig();
+let isQuitting = false;
 
 function getSettingsPath(): string {
   return path.join(app.getPath('userData'), 'mdm-settings.json');
@@ -31,10 +37,27 @@ function sendToRenderer(channel: string, payload: unknown): void {
   }
 }
 
+function showAndFocusWindow(): void {
+  if (!mainWindow) {
+    return;
+  }
+  if (mainWindow.isMinimized()) {
+    mainWindow.restore();
+  }
+  mainWindow.show();
+  mainWindow.focus();
+}
+
+function openAddUrlInUi(url = ''): void {
+  showAndFocusWindow();
+  sendToRenderer('mdm:event:open-add-url', url);
+}
+
 async function setupEngine(): Promise<DownloadEngine> {
   const saved = await loadSavedConfig();
   const instance = new DownloadEngine(saved);
   await instance.init();
+  currentConfig = instance.getConfig();
 
   instance.on('task-added', (record) => sendToRenderer('mdm:event:task-added', record));
   instance.on('task-progress', (progress) => sendToRenderer('mdm:event:task-progress', progress));
@@ -46,9 +69,20 @@ async function setupEngine(): Promise<DownloadEngine> {
     sendToRenderer('mdm:event:task-error', { message: err.message, record })
   );
   instance.on('task-removed', (id) => sendToRenderer('mdm:event:task-removed', id));
-  instance.on('queue-state', (running) => sendToRenderer('mdm:event:queue-state', running));
+  instance.on('queue-state', (running) => {
+    sendToRenderer('mdm:event:queue-state', running);
+    appTray?.refreshMenu();
+  });
 
   return instance;
+}
+
+async function pauseAllDownloads(): Promise<void> {
+  if (!engine) return;
+  const active = engine
+    .listDownloads()
+    .filter((d) => d.status === 'downloading' || d.status === 'probing' || d.status === 'queued');
+  await Promise.all(active.map((d) => engine!.pauseDownload(d.id)));
 }
 
 function registerIpcHandlers(): void {
@@ -80,14 +114,7 @@ function registerIpcHandlers(): void {
   ipcMain.handle('mdm:start-download', (_evt, id: string) => getEngine().startDownload(id));
   ipcMain.handle('mdm:pause-download', (_evt, id: string) => getEngine().pauseDownload(id));
   ipcMain.handle('mdm:resume-download', (_evt, id: string) => getEngine().resumeDownload(id));
-
-  ipcMain.handle('mdm:pause-all', async () => {
-    const current = getEngine();
-    const active = current
-      .listDownloads()
-      .filter((d) => d.status === 'downloading' || d.status === 'probing' || d.status === 'queued');
-    await Promise.all(active.map((d) => current.pauseDownload(d.id)));
-  });
+  ipcMain.handle('mdm:pause-all', () => pauseAllDownloads());
 
   ipcMain.handle('mdm:remove-download', (_evt, id: string, deleteFile = false) =>
     getEngine().removeDownload(id, deleteFile)
@@ -96,15 +123,17 @@ function registerIpcHandlers(): void {
   ipcMain.handle('mdm:start-queue', () => getEngine().startQueue());
   ipcMain.handle('mdm:stop-queue', () => getEngine().stopQueue());
   ipcMain.handle('mdm:is-queue-running', () => getEngine().isQueueRunning());
-  ipcMain.handle('mdm:get-config', () => getEngine().getConfig());
+  ipcMain.handle('mdm:get-config', () => currentConfig);
 
   ipcMain.handle('mdm:save-config', async (_evt, partial: Partial<EngineConfig>) => {
-    const current = getEngine();
     const merged = createDefaultConfig({
-      ...current.getConfig(),
+      ...currentConfig,
       ...partial,
     });
+    currentConfig = merged;
     await saveConfigFile(merged);
+    clipboardWatcher?.setCategories(merged.categories);
+    clipboardWatcher?.setEnabled(merged.monitorClipboard);
     return merged;
   });
 
@@ -149,12 +178,20 @@ async function createWindow(): Promise<void> {
     minWidth: 880,
     minHeight: 520,
     title: 'Master Download Manager',
+    icon: createTrayIcon(),
     backgroundColor: '#f3f3f3',
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
     },
+  });
+
+  mainWindow.on('close', (event) => {
+    if (!isQuitting && currentConfig.minimizeToTray) {
+      event.preventDefault();
+      mainWindow?.hide();
+    }
   });
 
   const devUrl = process.env.VITE_DEV_SERVER_URL;
@@ -175,15 +212,48 @@ app.whenReady().then(async () => {
   registerIpcHandlers();
   await createWindow();
 
+  appTray = new AppTray({
+    onShowWindow: () => showAndFocusWindow(),
+    onAddUrl: () => openAddUrlInUi(''),
+    onToggleQueue: () => {
+      if (!engine) return;
+      if (engine.isQueueRunning()) {
+        void engine.stopQueue();
+      } else {
+        engine.startQueue();
+      }
+    },
+    onPauseAll: () => void pauseAllDownloads(),
+    onQuit: () => {
+      isQuitting = true;
+      app.quit();
+    },
+    isQueueRunning: () => engine?.isQueueRunning() ?? false,
+  });
+  appTray.init();
+
+  clipboardWatcher = new ClipboardWatcher(currentConfig.categories, (detectedUrl) => {
+    openAddUrlInUi(detectedUrl);
+  });
+  clipboardWatcher.setEnabled(currentConfig.monitorClipboard);
+
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) {
       void createWindow();
+    } else {
+      showAndFocusWindow();
     }
   });
 });
 
+app.on('before-quit', () => {
+  isQuitting = true;
+  clipboardWatcher?.stop();
+  appTray?.destroy();
+});
+
 app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') {
+  if (process.platform !== 'darwin' && isQuitting) {
     app.quit();
   }
 });
