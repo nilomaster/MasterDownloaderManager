@@ -24,6 +24,7 @@ import {
   EngineConfig,
 } from '../core/types';
 import { AddUrlModal } from './components/AddUrlModal';
+import { BatchUrlModal } from './components/BatchUrlModal';
 import { BrowsersModal } from './components/BrowsersModal';
 import { DetailsModal } from './components/DetailsModal';
 import { OptionsModal } from './components/OptionsModal';
@@ -43,12 +44,19 @@ export const App: React.FC = () => {
   const [filter, setFilter] = useState<SidebarFilter>('all');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [showAddModal, setShowAddModal] = useState(false);
+  const [showBatchModal, setShowBatchModal] = useState(false);
   const [prefillUrl, setPrefillUrl] = useState('');
   const [showOptionsModal, setShowOptionsModal] = useState(false);
   const [showBrowsersModal, setShowBrowsersModal] = useState(false);
   const [autoLimitBytes, setAutoLimitBytes] = useState<number>(0);
   const [detailsId, setDetailsId] = useState<string | null>(null);
   const [openMenu, setOpenMenu] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [contextMenu, setContextMenu] = useState<{
+    x: number;
+    y: number;
+    record: DownloadRecord;
+  } | null>(null);
 
   useEffect(() => {
     let mounted = true;
@@ -119,13 +127,25 @@ export const App: React.FC = () => {
   }, []);
 
   const filteredDownloads = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
     return downloads.filter((item) => {
-      if (filter === 'all') return true;
-      if (filter === 'incomplete') return item.status !== 'completed';
-      if (filter === 'completed') return item.status === 'completed';
-      return item.category === filter;
+      if (filter === 'incomplete' && item.status === 'completed') return false;
+      if (filter === 'completed' && item.status !== 'completed') return false;
+      if (
+        filter !== 'all' &&
+        filter !== 'incomplete' &&
+        filter !== 'completed' &&
+        item.category !== filter
+      ) {
+        return false;
+      }
+      if (q) {
+        const hay = `${item.fileName} ${item.url} ${item.description ?? ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
     });
-  }, [downloads, filter]);
+  }, [downloads, filter, searchQuery]);
 
   const counts = useMemo(() => {
     const map: Record<string, number> = {
@@ -191,6 +211,15 @@ export const App: React.FC = () => {
     setSelectedId(created.id);
   };
 
+  const handleBatchSubmit = async (items: DownloadOptions[], startAsQueue: boolean) => {
+    for (const item of items) {
+      await window.mdmApi.addDownload(item, !startAsQueue);
+    }
+    if (startAsQueue) {
+      await window.mdmApi.startQueue();
+    }
+  };
+
   const handleSaveConfig = async (partial: Partial<EngineConfig>) => {
     const updated = await window.mdmApi.saveConfig(partial);
     setConfig(updated);
@@ -202,7 +231,13 @@ export const App: React.FC = () => {
   };
 
   return (
-    <div className="app-shell" onClick={() => setOpenMenu(null)}>
+    <div
+      className="app-shell"
+      onClick={() => {
+        setOpenMenu(null);
+        setContextMenu(null);
+      }}
+    >
       {/* Menu bar */}
       <div className="menu-bar" onClick={(e) => e.stopPropagation()}>
         <div className="menu-item" onClick={() => setOpenMenu(openMenu === 'tarefas' ? null : 'tarefas')}>
@@ -217,6 +252,15 @@ export const App: React.FC = () => {
                 }}
               >
                 <span>Adicionar nova URL...</span>
+              </div>
+              <div
+                className="menu-dropdown-item"
+                onClick={() => {
+                  setOpenMenu(null);
+                  setShowBatchModal(true);
+                }}
+              >
+                <span>Adicionar em lote...</span>
               </div>
               <div className="menu-dropdown-sep" />
               <div
@@ -399,7 +443,7 @@ export const App: React.FC = () => {
           onClick={() => setShowOptionsModal(true)}
         >
           <Settings size={22} color="#6366f1" />
-          <span>Opcoes</span>
+          <span>Opções</span>
         </button>
 
         <button
@@ -450,7 +494,7 @@ export const App: React.FC = () => {
               onClick={() => setFilter('music')}
             >
               <Music size={14} color="#7c3aed" />
-              <span>Musica</span>
+              <span>Música</span>
               <span className="tree-count">{counts.music}</span>
             </div>
 
@@ -468,7 +512,7 @@ export const App: React.FC = () => {
               onClick={() => setFilter('video')}
             >
               <Film size={14} color="#ea580c" />
-              <span>Video</span>
+              <span>Vídeo</span>
               <span className="tree-count">{counts.video}</span>
             </div>
 
@@ -494,6 +538,25 @@ export const App: React.FC = () => {
 
         {/* Downloads table */}
         <main className="table-pane">
+          <div className="table-search-bar">
+            <input
+              type="text"
+              className="table-search-input"
+              placeholder="Buscar por nome ou URL..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                className="win-btn"
+                style={{ minWidth: 'auto', padding: '2px 8px' }}
+                onClick={() => setSearchQuery('')}
+              >
+                Limpar
+              </button>
+            )}
+          </div>
           <div className="table-scroll">
             {filteredDownloads.length === 0 ? (
               <div className="empty-state">
@@ -513,7 +576,7 @@ export const App: React.FC = () => {
                     <th style={{ width: '12%' }}>Tempo res...</th>
                     <th style={{ width: '12%' }}>Taxa de transf...</th>
                     <th style={{ width: '10%' }}>Data da ...</th>
-                    <th style={{ width: '8%' }}>Descricao</th>
+                    <th style={{ width: '8%' }}>Descrição</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -539,6 +602,12 @@ export const App: React.FC = () => {
                         className={selectedId === item.id ? 'selected' : ''}
                         onClick={() => setSelectedId(item.id)}
                         onDoubleClick={() => setDetailsId(item.id)}
+                        onContextMenu={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          setSelectedId(item.id);
+                          setContextMenu({ x: e.clientX, y: e.clientY, record: item });
+                        }}
                       >
                         <td title={item.url}>
                           <div className="file-cell">
@@ -636,6 +705,115 @@ export const App: React.FC = () => {
           onResume={(id) => void window.mdmApi.resumeDownload(id)}
           onOpenFolder={(p) => void window.mdmApi.openFolder(p)}
         />
+      )}
+
+      {showBatchModal && (
+        <BatchUrlModal
+          defaultConnections={config?.defaultConnections ?? 8}
+          onClose={() => setShowBatchModal(false)}
+          onSubmitBatch={handleBatchSubmit}
+        />
+      )}
+
+      {contextMenu && (
+        <div
+          className="context-menu"
+          style={{ top: contextMenu.y, left: contextMenu.x }}
+          onClick={(e) => e.stopPropagation()}
+        >
+          {contextMenu.record.status === 'completed' ? (
+            <div
+              className="context-menu-item"
+              onClick={() => {
+                const target = contextMenu.record.destinationPath;
+                setContextMenu(null);
+                if (target) void window.mdmApi.openFile(target);
+              }}
+            >
+              Abrir arquivo
+            </div>
+          ) : contextMenu.record.status === 'downloading' ||
+            contextMenu.record.status === 'probing' ? (
+            <div
+              className="context-menu-item"
+              onClick={() => {
+                const id = contextMenu.record.id;
+                setContextMenu(null);
+                void window.mdmApi.pauseDownload(id);
+              }}
+            >
+              Parar download
+            </div>
+          ) : (
+            <div
+              className="context-menu-item"
+              onClick={() => {
+                const id = contextMenu.record.id;
+                setContextMenu(null);
+                void window.mdmApi.resumeDownload(id);
+              }}
+            >
+              Iniciar / Retomar
+            </div>
+          )}
+
+          <div
+            className="context-menu-item"
+            onClick={() => {
+              const target =
+                contextMenu.record.destinationPath || contextMenu.record.destinationDir;
+              setContextMenu(null);
+              void window.mdmApi.openFolder(target);
+            }}
+          >
+            Abrir pasta de destino
+          </div>
+
+          <div
+            className="context-menu-item"
+            onClick={() => {
+              void navigator.clipboard.writeText(contextMenu.record.url);
+              setContextMenu(null);
+            }}
+          >
+            Copiar URL
+          </div>
+
+          <div
+            className="context-menu-item"
+            onClick={() => {
+              const id = contextMenu.record.id;
+              setContextMenu(null);
+              setDetailsId(id);
+            }}
+          >
+            Detalhes
+          </div>
+
+          <div className="context-menu-sep" />
+
+          <div
+            className="context-menu-item"
+            onClick={() => {
+              const id = contextMenu.record.id;
+              setContextMenu(null);
+              void window.mdmApi.removeDownload(id, false);
+            }}
+          >
+            Remover da lista
+          </div>
+
+          <div
+            className="context-menu-item danger"
+            onClick={() => {
+              const id = contextMenu.record.id;
+              setContextMenu(null);
+              void window.mdmApi.removeDownload(id, true);
+            }}
+          >
+            Excluir arquivo do disco
+          </div>
+        </div>
       )}
     </div>
   );

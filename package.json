@@ -1,6 +1,6 @@
 {
   "name": "master-downloader-manager",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Gerenciador de downloads multi-conexao estilo IDM",
   "main": "dist/electron/main.js",
   "type": "commonjs",
@@ -36,6 +36,10 @@
       {
         "from": "browser-extension",
         "to": "browser-extension"
+      },
+      {
+        "from": "build/masterdownlaodermanager.ico",
+        "to": "masterdownlaodermanager.ico"
       }
     ],
     "win": {
@@ -43,7 +47,7 @@
         "nsis",
         "portable"
       ],
-      "icon": "build/icon.ico"
+      "icon": "build/masterdownlaodermanager.ico"
     },
     "nsis": {
       "oneClick": false,
