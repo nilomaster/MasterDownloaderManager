@@ -41,6 +41,8 @@ export function createDefaultConfig(overrides: Partial<EngineConfig> = {}): Engi
     requestTimeoutMs: overrides.requestTimeoutMs ?? 30000,
     minSegmentSizeBytes: overrides.minSegmentSizeBytes ?? 256 * 1024,
     duplicatePolicy: overrides.duplicatePolicy ?? 'rename',
+    monitorClipboard: overrides.monitorClipboard ?? true,
+    minimizeToTray: overrides.minimizeToTray ?? true,
     categories: overrides.categories ?? DEFAULT_CATEGORIES,
   };
 }

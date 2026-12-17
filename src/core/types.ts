@@ -133,5 +133,7 @@ export interface EngineConfig {
   requestTimeoutMs: number;
   minSegmentSizeBytes: number;
   duplicatePolicy: DuplicatePolicy;
+  monitorClipboard: boolean;
+  minimizeToTray: boolean;
   categories: CategoryRule[];
 }
