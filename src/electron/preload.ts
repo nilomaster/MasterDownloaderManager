@@ -33,6 +33,7 @@ export interface MdmApi {
   selectFolder: (defaultPath?: string) => Promise<string | null>;
   openFolder: (targetPath: string) => Promise<void>;
   openFile: (filePath: string) => Promise<void>;
+  cancelShutdown: () => Promise<void>;
   onTaskAdded: (cb: (record: DownloadRecord) => void) => () => void;
   onTaskProgress: (cb: (progress: DownloadProgress) => void) => () => void;
   onTaskStatus: (cb: (payload: { status: DownloadStatus; record: DownloadRecord }) => void) => () => void;
@@ -72,6 +73,7 @@ const api: MdmApi = {
   selectFolder: (defaultPath) => ipcRenderer.invoke('mdm:select-folder', defaultPath),
   openFolder: (targetPath) => ipcRenderer.invoke('mdm:open-folder', targetPath),
   openFile: (filePath) => ipcRenderer.invoke('mdm:open-file', filePath),
+  cancelShutdown: () => ipcRenderer.invoke('mdm:cancel-shutdown'),
   onTaskAdded: (cb) => subscribe('mdm:event:task-added', cb),
   onTaskProgress: (cb) => subscribe('mdm:event:task-progress', cb),
   onTaskStatus: (cb) => subscribe('mdm:event:task-status', cb),

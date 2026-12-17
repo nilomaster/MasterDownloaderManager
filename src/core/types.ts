@@ -138,11 +138,22 @@ export interface DownloadRecord {
   completedAt?: string;
 }
 
+export type QueueCompleteAction = 'none' | 'notify' | 'sleep' | 'shutdown';
+
+export interface ScheduleConfig {
+  enabled: boolean;
+  startTime: string; // HH:MM
+  stopEnabled: boolean;
+  stopTime: string; // HH:MM
+  onQueueCompleteAction: QueueCompleteAction;
+}
+
 export interface EngineConfig {
   defaultDownloadDir: string;
   tempDir: string;
   defaultConnections: number;
   maxConcurrentDownloads: number;
+  maxSpeedBytesPerSec: number;
   userAgent: string;
   maxRetries: number;
   retryDelayMs: number;
@@ -154,5 +165,6 @@ export interface EngineConfig {
   enableBrowserIntegration: boolean;
   browserBridgePort: number;
   enabledBrowsers: Record<BrowserId, boolean>;
+  schedule: ScheduleConfig;
   categories: CategoryRule[];
 }
