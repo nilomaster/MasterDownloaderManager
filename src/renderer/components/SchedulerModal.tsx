@@ -18,6 +18,7 @@ export const SchedulerModal: React.FC<SchedulerModalProps> = ({ config, onClose,
 
   const initialLimitEnabled = config.maxSpeedBytesPerSec > 0;
   const initialIsMb = config.maxSpeedBytesPerSec >= 1024 * 1024;
+  const [autoBandwidth, setAutoBandwidth] = useState(config.autoBandwidth);
   const [limitEnabled, setLimitEnabled] = useState(initialLimitEnabled);
   const [limitUnit, setLimitUnit] = useState<'KB' | 'MB'>(initialIsMb ? 'MB' : 'KB');
   const [limitValue, setLimitValue] = useState<number>(() => {
@@ -38,6 +39,7 @@ export const SchedulerModal: React.FC<SchedulerModalProps> = ({ config, onClose,
 
       await onSave({
         maxSpeedBytesPerSec,
+        autoBandwidth: limitEnabled ? false : autoBandwidth,
         schedule: {
           enabled: schedEnabled,
           startTime,
@@ -132,10 +134,19 @@ export const SchedulerModal: React.FC<SchedulerModalProps> = ({ config, onClose,
             <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
               <input
                 type="checkbox"
+                checked={autoBandwidth && !limitEnabled}
+                disabled={limitEnabled}
+                onChange={(e) => setAutoBandwidth(e.target.checked)}
+              />
+              <span>Ajuste automatico de banda (evita travar a internet do PC)</span>
+            </label>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
+              <input
+                type="checkbox"
                 checked={limitEnabled}
                 onChange={(e) => setLimitEnabled(e.target.checked)}
               />
-              <span>Limitar taxa maxima de transferencia em:</span>
+              <span>Limitar taxa maxima manual em:</span>
             </label>
             <div className="form-row">
               <input

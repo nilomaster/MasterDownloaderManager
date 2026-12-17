@@ -146,7 +146,7 @@ async function createTempWorkspace(): Promise<{ root: string; cleanup: () => Pro
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'mdm-test-'));
   return {
     root,
-    cleanup: () => fs.rm(root, { recursive: true, force: true }),
+    cleanup: () => fs.rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }),
   };
 }
 

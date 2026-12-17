@@ -3,14 +3,11 @@ import { sleep } from './utils';
 
 export class TokenBucketLimiter {
   private bytesPerSec: number;
-  private tokens: number;
-  private lastRefillAt: number;
-  private queue: Promise<void> = Promise.resolve();
+  private nextAvailableAtMs: number;
 
   constructor(bytesPerSec = 0) {
     this.bytesPerSec = Math.max(0, bytesPerSec);
-    this.tokens = this.bytesPerSec;
-    this.lastRefillAt = Date.now();
+    this.nextAvailableAtMs = Date.now();
   }
 
   getRate(): number {
@@ -19,8 +16,7 @@ export class TokenBucketLimiter {
 
   setRate(bytesPerSec: number): void {
     this.bytesPerSec = Math.max(0, bytesPerSec);
-    this.tokens = this.bytesPerSec;
-    this.lastRefillAt = Date.now();
+    this.nextAvailableAtMs = Date.now();
   }
 
   async consume(bytes: number, signal?: AbortSignal): Promise<void> {
@@ -28,32 +24,16 @@ export class TokenBucketLimiter {
       return;
     }
 
-    // Serialize token reservation so parallel segments share the global cap accurately
-    const run = this.queue.then(async () => {
-      if (this.bytesPerSec <= 0) {
-        return;
-      }
+    // Reserve departure slot synchronously so parallel segments never serialize their sleeps
+    const now = Date.now();
+    const durationMs = (bytes / this.bytesPerSec) * 1000;
+    const scheduledAt = Math.max(now, this.nextAvailableAtMs);
+    this.nextAvailableAtMs = scheduledAt + durationMs;
 
-      const now = Date.now();
-      const elapsedSec = Math.max(0, (now - this.lastRefillAt) / 1000);
-      this.lastRefillAt = now;
-
-      const burstCap = Math.max(this.bytesPerSec, 64 * 1024);
-      this.tokens = Math.min(burstCap, this.tokens + elapsedSec * this.bytesPerSec);
-      this.tokens -= bytes;
-
-      if (this.tokens < 0) {
-        const deficitBytes = -this.tokens;
-        const waitMs = Math.ceil((deficitBytes / this.bytesPerSec) * 1000);
-        if (waitMs > 0) {
-          await sleep(waitMs, signal);
-          this.lastRefillAt = Date.now();
-        }
-      }
-    });
-
-    this.queue = run.catch(() => undefined);
-    return run;
+    const waitMs = Math.ceil(scheduledAt - now);
+    if (waitMs > 0) {
+      await sleep(waitMs, signal);
+    }
   }
 
   createTransform(signal?: AbortSignal): Transform {

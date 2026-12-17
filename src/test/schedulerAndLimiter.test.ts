@@ -54,3 +54,43 @@ test('QueueScheduler triggers start and stop once per matching minute', () => {
   assert.equal(starts, 1);
   assert.equal(stops, 1);
 });
+
+import { AdaptiveBandwidthController } from '../core/adaptiveBandwidth';
+
+test('AdaptiveBandwidthController backs off on high RTT and recovers when healthy', async () => {
+  let simulatedRtt: number | null = 20;
+  let active = true;
+  const currentSpeed = 10 * 1024 * 1024; // 10 MB/s
+  const observedLimits: number[] = [];
+
+  const controller = new AdaptiveBandwidthController({
+    minFloorBytesPerSec: 512 * 1024,
+    probeFn: async () => simulatedRtt,
+    getCurrentSpeedBytesPerSec: () => currentSpeed,
+    hasActiveDownloads: () => active,
+    onLimitChanged: (limit) => observedLimits.push(limit),
+  });
+
+  controller.setEnabled(true);
+  // First baseline sample (healthy)
+  await controller.step();
+  assert.equal(controller.getCurrentLimit(), 0);
+
+  // Spike RTT -> congestion detected after cooldown -> reduces limit (~78% of 10 MB/s)
+  simulatedRtt = 240;
+  const reduced = await controller.step();
+  assert.ok(reduced > 0 && reduced < currentSpeed);
+
+  // Healthy RTT for 2 ticks -> recovers upward
+  simulatedRtt = 22;
+  await controller.step();
+  const recovered = await controller.step();
+  assert.ok(recovered > reduced);
+
+  // Idle (no downloads) -> resets limit to 0 (unlimited)
+  active = false;
+  const idleLimit = await controller.step();
+  assert.equal(idleLimit, 0);
+  assert.ok(observedLimits.length >= 3);
+  controller.stop();
+});

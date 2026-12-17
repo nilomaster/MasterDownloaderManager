@@ -154,6 +154,7 @@ export interface EngineConfig {
   defaultConnections: number;
   maxConcurrentDownloads: number;
   maxSpeedBytesPerSec: number;
+  autoBandwidth: boolean;
   userAgent: string;
   maxRetries: number;
   retryDelayMs: number;

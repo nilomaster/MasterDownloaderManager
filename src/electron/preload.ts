@@ -41,6 +41,7 @@ export interface MdmApi {
   onTaskError: (cb: (payload: { message: string; record: DownloadRecord }) => void) => () => void;
   onTaskRemoved: (cb: (id: string) => void) => () => void;
   onQueueState: (cb: (running: boolean) => void) => () => void;
+  onBandwidthLimit: (cb: (payload: { limitBytesPerSec: number; auto: boolean }) => void) => () => void;
   onOpenAddUrl: (cb: (url: string) => void) => () => void;
 }
 
@@ -81,6 +82,7 @@ const api: MdmApi = {
   onTaskError: (cb) => subscribe('mdm:event:task-error', cb),
   onTaskRemoved: (cb) => subscribe('mdm:event:task-removed', cb),
   onQueueState: (cb) => subscribe('mdm:event:queue-state', cb),
+  onBandwidthLimit: (cb) => subscribe('mdm:event:bandwidth-limit', cb),
   onOpenAddUrl: (cb) => subscribe('mdm:event:open-add-url', cb),
 };
 

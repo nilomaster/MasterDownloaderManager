@@ -86,6 +86,9 @@ async function setupEngine(): Promise<DownloadEngine> {
   instance.on('queue-completed', () => {
     executeQueueCompleteAction(currentConfig.schedule.onQueueCompleteAction);
   });
+  instance.on('bandwidth-limit', (payload) => {
+    sendToRenderer('mdm:event:bandwidth-limit', payload);
+  });
 
   return instance;
 }
@@ -145,6 +148,7 @@ function registerIpcHandlers(): void {
     });
     currentConfig = merged;
     await saveConfigFile(merged);
+    engine?.setAutoBandwidth(merged.autoBandwidth);
     engine?.setSpeedLimit(merged.maxSpeedBytesPerSec);
     queueScheduler?.updateConfig(merged.schedule);
     clipboardWatcher?.setCategories(merged.categories);
@@ -326,6 +330,7 @@ app.whenReady().then(async () => {
 
 app.on('before-quit', () => {
   isQuitting = true;
+  engine?.destroy();
   queueScheduler?.stop();
   clipboardWatcher?.stop();
   void browserBridge?.stop();
