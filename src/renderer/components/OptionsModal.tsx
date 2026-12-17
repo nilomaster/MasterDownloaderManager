@@ -20,6 +20,9 @@ export const OptionsModal: React.FC<OptionsModalProps> = ({ config, onClose, onS
   const [maxRetries, setMaxRetries] = useState(config.maxRetries);
   const [monitorClipboard, setMonitorClipboard] = useState(config.monitorClipboard);
   const [minimizeToTray, setMinimizeToTray] = useState(config.minimizeToTray);
+  const [enableBrowserIntegration, setEnableBrowserIntegration] = useState(
+    config.enableBrowserIntegration
+  );
   const [saving, setSaving] = useState(false);
 
   const pickFolder = async (current: string, setter: (v: string) => void) => {
@@ -42,6 +45,7 @@ export const OptionsModal: React.FC<OptionsModalProps> = ({ config, onClose, onS
         maxRetries,
         monitorClipboard,
         minimizeToTray,
+        enableBrowserIntegration,
       });
       onClose();
     } finally {
@@ -116,6 +120,16 @@ export const OptionsModal: React.FC<OptionsModalProps> = ({ config, onClose, onS
                   onChange={(e) => setMinimizeToTray(e.target.checked)}
                 />
                 <span>Minimizar para a bandeja do sistema ao fechar a janela</span>
+              </label>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
+                <input
+                  type="checkbox"
+                  checked={enableBrowserIntegration}
+                  onChange={(e) => setEnableBrowserIntegration(e.target.checked)}
+                />
+                <span>
+                  Integracao com navegador (porta {config.browserBridgePort})
+                </span>
               </label>
               <div className="form-row">
                 <label style={{ minWidth: 160 }}>Downloads simultaneos na fila</label>
