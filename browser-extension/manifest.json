@@ -12,10 +12,17 @@
     "http://127.0.0.1:45821/*"
   ],
   "background": {
-    "service_worker": "background.js"
+    "service_worker": "background.js",
+    "scripts": ["background.js"]
   },
   "action": {
     "default_popup": "popup.html",
     "default_title": "Master Download Manager"
+  },
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "master-download-manager@nilomaster.local",
+      "strict_min_version": "109.0"
+    }
   }
 }

@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { DuplicatePolicy, EngineConfig } from '../../core/types';
+import React, { useEffect, useState } from 'react';
+import { BrowserId, DetectedBrowser, DuplicatePolicy, EngineConfig } from '../../core/types';
 
 interface OptionsModalProps {
   config: EngineConfig;
@@ -23,7 +23,38 @@ export const OptionsModal: React.FC<OptionsModalProps> = ({ config, onClose, onS
   const [enableBrowserIntegration, setEnableBrowserIntegration] = useState(
     config.enableBrowserIntegration
   );
+  const [enabledBrowsers, setEnabledBrowsers] = useState<Record<BrowserId, boolean>>(
+    config.enabledBrowsers
+  );
+  const [browsers, setBrowsers] = useState<DetectedBrowser[]>([]);
+  const [browserFeedback, setBrowserFeedback] = useState('');
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    void window.mdmApi
+      .detectBrowsers()
+      .then((list) => setBrowsers(list))
+      .catch(() => undefined);
+  }, []);
+
+  const toggleBrowser = (id: BrowserId) => {
+    setEnabledBrowsers((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
+
+  const handleActivateBrowser = async (browser: DetectedBrowser) => {
+    const res = await window.mdmApi.openBrowserExtensionSetup(browser.id);
+    if (res.launched) {
+      const hint =
+        browser.id === 'firefox'
+          ? 'Clique em "Carregar extensao temporaria..." e selecione manifest.json na pasta copiada.'
+          : 'Ative o "Modo do desenvolvedor", clique em "Carregar sem compactacao" e cole o caminho copiado.';
+      setBrowserFeedback(`${browser.name} aberto! Caminho copiado: ${res.extensionDir}. ${hint}`);
+    } else {
+      setBrowserFeedback(
+        `Nao foi possivel abrir ${browser.name}. Caminho da extensao copiado: ${res.extensionDir}`
+      );
+    }
+  };
 
   const pickFolder = async (current: string, setter: (v: string) => void) => {
     const selected = await window.mdmApi.selectFolder(current);
@@ -46,6 +77,7 @@ export const OptionsModal: React.FC<OptionsModalProps> = ({ config, onClose, onS
         monitorClipboard,
         minimizeToTray,
         enableBrowserIntegration,
+        enabledBrowsers,
       });
       onClose();
     } finally {
@@ -103,47 +135,117 @@ export const OptionsModal: React.FC<OptionsModalProps> = ({ config, onClose, onS
           </div>
 
           {tab === 'geral' && (
-            <div className="fieldset-box">
-              <strong>Comportamento do aplicativo</strong>
-              <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
-                <input
-                  type="checkbox"
-                  checked={monitorClipboard}
-                  onChange={(e) => setMonitorClipboard(e.target.checked)}
-                />
-                <span>Capturar URLs de download da area de transferencia (Clipboard)</span>
-              </label>
-              <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
-                <input
-                  type="checkbox"
-                  checked={minimizeToTray}
-                  onChange={(e) => setMinimizeToTray(e.target.checked)}
-                />
-                <span>Minimizar para a bandeja do sistema ao fechar a janela</span>
-              </label>
-              <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
-                <input
-                  type="checkbox"
-                  checked={enableBrowserIntegration}
-                  onChange={(e) => setEnableBrowserIntegration(e.target.checked)}
-                />
-                <span>
-                  Integracao com navegador (porta {config.browserBridgePort})
-                </span>
-              </label>
-              <div className="form-row">
-                <label style={{ minWidth: 160 }}>Downloads simultaneos na fila</label>
-                <input
-                  type="number"
-                  min={1}
-                  max={10}
-                  className="win-input"
-                  style={{ width: 80 }}
-                  value={maxConcurrentDownloads}
-                  onChange={(e) => setMaxConcurrentDownloads(Math.max(1, Number(e.target.value)))}
-                />
+            <>
+              <div className="fieldset-box">
+                <strong>Comportamento do aplicativo</strong>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
+                  <input
+                    type="checkbox"
+                    checked={monitorClipboard}
+                    onChange={(e) => setMonitorClipboard(e.target.checked)}
+                  />
+                  <span>Capturar URLs de download da area de transferencia (Clipboard)</span>
+                </label>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
+                  <input
+                    type="checkbox"
+                    checked={minimizeToTray}
+                    onChange={(e) => setMinimizeToTray(e.target.checked)}
+                  />
+                  <span>Minimizar para a bandeja do sistema ao fechar a janela</span>
+                </label>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
+                  <input
+                    type="checkbox"
+                    checked={enableBrowserIntegration}
+                    onChange={(e) => setEnableBrowserIntegration(e.target.checked)}
+                  />
+                  <span>Integracao com navegador (porta {config.browserBridgePort})</span>
+                </label>
+                <div className="form-row">
+                  <label style={{ minWidth: 160 }}>Downloads simultaneos na fila</label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={10}
+                    className="win-input"
+                    style={{ width: 80 }}
+                    value={maxConcurrentDownloads}
+                    onChange={(e) => setMaxConcurrentDownloads(Math.max(1, Number(e.target.value)))}
+                  />
+                </div>
               </div>
-            </div>
+
+              <div className="fieldset-box">
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <strong>Capturar downloads nos seguintes navegadores:</strong>
+                  <button
+                    type="button"
+                    className="win-btn"
+                    onClick={() => {
+                      void window.mdmApi.copyExtensionPath().then((dir) => {
+                        setBrowserFeedback(`Caminho da extensao copiado: ${dir}`);
+                      });
+                    }}
+                  >
+                    Copiar pasta da extensao
+                  </button>
+                </div>
+
+                <div
+                  style={{
+                    maxHeight: 165,
+                    overflowY: 'auto',
+                    background: '#ffffff',
+                    border: '1px solid #c6c6c6',
+                    padding: 6,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 6,
+                  }}
+                >
+                  {browsers.map((b) => (
+                    <div
+                      key={b.id}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 8,
+                      }}
+                    >
+                      <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
+                        <input
+                          type="checkbox"
+                          checked={enabledBrowsers[b.id] !== false}
+                          onChange={() => toggleBrowser(b.id)}
+                        />
+                        <span>{b.name}</span>
+                        <span style={{ fontSize: 10, color: b.installed ? '#15803d' : '#9ca3af' }}>
+                          ({b.installed ? 'Instalado' : 'Nao encontrado'})
+                        </span>
+                      </label>
+
+                      <button
+                        type="button"
+                        className="win-btn"
+                        disabled={!b.installed}
+                        style={{ minWidth: 112, padding: '2px 8px' }}
+                        onClick={() => void handleActivateBrowser(b)}
+                      >
+                        Ativar extensao
+                      </button>
+                    </div>
+                  ))}
+                </div>
+
+                {browserFeedback && (
+                  <div style={{ fontSize: 11, color: '#1d4ed8', lineHeight: 1.35 }}>
+                    {browserFeedback}
+                  </div>
+                )}
+              </div>
+            </>
           )}
 
           {tab === 'tipos' && (

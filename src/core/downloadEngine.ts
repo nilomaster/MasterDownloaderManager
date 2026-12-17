@@ -45,6 +45,14 @@ export function createDefaultConfig(overrides: Partial<EngineConfig> = {}): Engi
     minimizeToTray: overrides.minimizeToTray ?? true,
     enableBrowserIntegration: overrides.enableBrowserIntegration ?? true,
     browserBridgePort: overrides.browserBridgePort ?? 45821,
+    enabledBrowsers: overrides.enabledBrowsers ?? {
+      chrome: true,
+      edge: true,
+      firefox: true,
+      opera: true,
+      'opera-gx': true,
+      brave: true,
+    },
     categories: overrides.categories ?? DEFAULT_CATEGORIES,
   };
 }

@@ -23,7 +23,39 @@ export type DownloadCategoryId =
   | 'video'
   | 'general';
 
+export type BrowserId =
+  | 'chrome'
+  | 'edge'
+  | 'firefox'
+  | 'opera'
+  | 'opera-gx'
+  | 'brave';
+
+export interface DetectedBrowser {
+  id: BrowserId;
+  name: string;
+  installed: boolean;
+  executablePath: string | null;
+  extensionsUrl: string;
+}
+
 export type DuplicatePolicy = 'rename' | 'overwrite' | 'skip';
+
+export type BrowserId =
+  | 'chrome'
+  | 'edge'
+  | 'firefox'
+  | 'opera'
+  | 'opera-gx'
+  | 'brave';
+
+export interface DetectedBrowser {
+  id: BrowserId;
+  name: string;
+  installed: boolean;
+  executablePath: string | null;
+  extensionsUrl: string;
+}
 
 export interface CategoryRule {
   id: DownloadCategoryId;
@@ -137,5 +169,6 @@ export interface EngineConfig {
   minimizeToTray: boolean;
   enableBrowserIntegration: boolean;
   browserBridgePort: number;
+  enabledBrowsers: Record<BrowserId, boolean>;
   categories: CategoryRule[];
 }

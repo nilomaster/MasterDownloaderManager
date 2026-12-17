@@ -1,4 +1,5 @@
 const BRIDGE_BASE = 'http://127.0.0.1:45821';
+const extApi = typeof browser !== 'undefined' ? browser : chrome;
 
 const DEFAULT_EXTENSIONS = new Set([
   '.zip', '.rar', '.7z', '.tar', '.gz', '.bz2', '.xz',
@@ -8,8 +9,21 @@ const DEFAULT_EXTENSIONS = new Set([
   '.mp4', '.mkv', '.avi', '.mov', '.wmv', '.webm'
 ]);
 
+function detectBrowserId() {
+  const ua = (navigator.userAgent || '').toLowerCase();
+  if (ua.includes('firefox/')) return 'firefox';
+  if (ua.includes('edg/')) return 'edge';
+  if (ua.includes('opr/') || ua.includes('opera')) {
+    return ua.includes('gx') ? 'opera-gx' : 'opera';
+  }
+  if (typeof navigator.brave !== 'undefined' || ua.includes('brave')) {
+    return 'brave';
+  }
+  return 'chrome';
+}
+
 async function getSettings() {
-  const data = await chrome.storage.local.get({
+  const data = await extApi.storage.local.get({
     enabled: true,
     autoStart: false
   });
@@ -17,19 +31,30 @@ async function getSettings() {
 }
 
 async function fetchBridgeConfig() {
+  const browserId = detectBrowserId();
   try {
-    const resp = await fetch(`${BRIDGE_BASE}/config`, {
+    const resp = await fetch(`${BRIDGE_BASE}/config?browser=${encodeURIComponent(browserId)}`, {
       signal: AbortSignal.timeout(600)
     });
-    if (!resp.ok) return DEFAULT_EXTENSIONS;
-    const json = await resp.json();
-    if (Array.isArray(json.extensions) && json.extensions.length > 0) {
-      return new Set(json.extensions.map((e) => String(e).toLowerCase()));
+    if (!resp.ok) {
+      return { extensions: DEFAULT_EXTENSIONS, browserEnabled: true };
     }
+    const json = await resp.json();
+    const extensions =
+      Array.isArray(json.extensions) && json.extensions.length > 0
+        ? new Set(json.extensions.map((e) => String(e).toLowerCase()))
+        : DEFAULT_EXTENSIONS;
+    const browserEnabled =
+      json.enabledBrowsers && typeof json.enabledBrowsers === 'object'
+        ? json.enabledBrowsers[browserId] !== false
+        : json.browserEnabled !== false;
+    return {
+      extensions,
+      browserEnabled
+    };
   } catch {
-    // App desktop not reachable, fall back to default extensions
+    return { extensions: DEFAULT_EXTENSIONS, browserEnabled: true };
   }
-  return DEFAULT_EXTENSIONS;
 }
 
 async function isBridgeOnline() {
@@ -59,21 +84,24 @@ async function sendToDesktopApp(payload) {
   const resp = await fetch(`${BRIDGE_BASE}/download`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
+    body: JSON.stringify({
+      ...payload,
+      browserId: detectBrowserId()
+    }),
     signal: AbortSignal.timeout(1500)
   });
   return resp.ok;
 }
 
-chrome.runtime.onInstalled.addListener(() => {
-  chrome.contextMenus.create({
+extApi.runtime.onInstalled.addListener(() => {
+  extApi.contextMenus.create({
     id: 'mdm-download-link',
     title: 'Baixar com Master Download Manager',
     contexts: ['link', 'video', 'audio']
   });
 });
 
-chrome.contextMenus.onClicked.addListener(async (info) => {
+extApi.contextMenus.onClicked.addListener(async (info) => {
   if (info.menuItemId !== 'mdm-download-link') {
     return;
   }
@@ -89,7 +117,7 @@ chrome.contextMenus.onClicked.addListener(async (info) => {
   }).catch(() => undefined);
 });
 
-chrome.downloads.onCreated.addListener(async (item) => {
+extApi.downloads.onCreated.addListener(async (item) => {
   const url = item.finalUrl || item.url;
   if (!url || (!url.startsWith('http://') && !url.startsWith('https://'))) {
     return;
@@ -100,9 +128,13 @@ chrome.downloads.onCreated.addListener(async (item) => {
     return;
   }
 
-  const tracked = await fetchBridgeConfig();
+  const { extensions, browserEnabled } = await fetchBridgeConfig();
+  if (!browserEnabled) {
+    return;
+  }
+
   const ext = getFileExtension(url, item.filename);
-  if (!ext || !tracked.has(ext)) {
+  if (!ext || !extensions.has(ext)) {
     return;
   }
 
@@ -112,8 +144,8 @@ chrome.downloads.onCreated.addListener(async (item) => {
   }
 
   try {
-    await chrome.downloads.cancel(item.id);
-    await chrome.downloads.erase({ id: item.id });
+    await extApi.downloads.cancel(item.id);
+    await extApi.downloads.erase({ id: item.id });
     await sendToDesktopApp({
       url,
       fileName: item.filename ? item.filename.split(/[\\/]/).pop() : undefined,
