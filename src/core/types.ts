@@ -41,22 +41,6 @@ export interface DetectedBrowser {
 
 export type DuplicatePolicy = 'rename' | 'overwrite' | 'skip';
 
-export type BrowserId =
-  | 'chrome'
-  | 'edge'
-  | 'firefox'
-  | 'opera'
-  | 'opera-gx'
-  | 'brave';
-
-export interface DetectedBrowser {
-  id: BrowserId;
-  name: string;
-  installed: boolean;
-  executablePath: string | null;
-  extensionsUrl: string;
-}
-
 export interface CategoryRule {
   id: DownloadCategoryId;
   name: string;

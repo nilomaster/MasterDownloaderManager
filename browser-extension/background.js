@@ -9,6 +9,28 @@ const DEFAULT_EXTENSIONS = new Set([
   '.mp4', '.mkv', '.avi', '.mov', '.wmv', '.webm'
 ]);
 
+const TRACKED_MIMES = new Set([
+  'application/x-msdownload',
+  'application/x-dosexec',
+  'application/x-msi',
+  'application/octet-stream',
+  'application/zip',
+  'application/x-zip-compressed',
+  'application/x-rar-compressed',
+  'application/x-7z-compressed',
+  'application/pdf',
+  'application/vnd.android.package-archive'
+]);
+
+const cachedState = {
+  online: false,
+  enabled: true,
+  autoStart: false,
+  browserEnabled: true,
+  extensions: DEFAULT_EXTENSIONS,
+  lastRefreshedAt: 0
+};
+
 function detectBrowserId() {
   const ua = (navigator.userAgent || '').toLowerCase();
   if (ua.includes('firefox/')) return 'firefox';
@@ -22,51 +44,56 @@ function detectBrowserId() {
   return 'chrome';
 }
 
-async function getSettings() {
-  const data = await extApi.storage.local.get({
-    enabled: true,
-    autoStart: false
-  });
-  return data;
-}
-
-async function fetchBridgeConfig() {
+async function refreshCache() {
   const browserId = detectBrowserId();
   try {
+    const stored = await extApi.storage.local.get({
+      enabled: true,
+      autoStart: false
+    });
+    cachedState.enabled = Boolean(stored.enabled);
+    cachedState.autoStart = Boolean(stored.autoStart);
+  } catch {
+    // Keep previous settings
+  }
+
+  try {
     const resp = await fetch(`${BRIDGE_BASE}/config?browser=${encodeURIComponent(browserId)}`, {
-      signal: AbortSignal.timeout(600)
+      signal: AbortSignal.timeout(500)
     });
     if (!resp.ok) {
-      return { extensions: DEFAULT_EXTENSIONS, browserEnabled: true };
+      cachedState.online = false;
+      return;
     }
     const json = await resp.json();
-    const extensions =
-      Array.isArray(json.extensions) && json.extensions.length > 0
-        ? new Set(json.extensions.map((e) => String(e).toLowerCase()))
-        : DEFAULT_EXTENSIONS;
-    const browserEnabled =
+    cachedState.online = true;
+    cachedState.lastRefreshedAt = Date.now();
+    if (Array.isArray(json.extensions) && json.extensions.length > 0) {
+      cachedState.extensions = new Set(json.extensions.map((e) => String(e).toLowerCase()));
+    }
+    cachedState.browserEnabled =
       json.enabledBrowsers && typeof json.enabledBrowsers === 'object'
         ? json.enabledBrowsers[browserId] !== false
         : json.browserEnabled !== false;
-    return {
-      extensions,
-      browserEnabled
-    };
   } catch {
-    return { extensions: DEFAULT_EXTENSIONS, browserEnabled: true };
+    cachedState.online = false;
   }
 }
 
-async function isBridgeOnline() {
-  try {
-    const resp = await fetch(`${BRIDGE_BASE}/ping`, {
-      signal: AbortSignal.timeout(500)
-    });
-    return resp.ok;
-  } catch {
-    return false;
+// Keep cache warm so downloads can be canceled synchronously before Save As dialog opens
+void refreshCache();
+setInterval(() => {
+  void refreshCache();
+}, 3000);
+
+extApi.storage.onChanged.addListener((changes) => {
+  if (changes.enabled) {
+    cachedState.enabled = Boolean(changes.enabled.newValue);
   }
-}
+  if (changes.autoStart) {
+    cachedState.autoStart = Boolean(changes.autoStart.newValue);
+  }
+});
 
 function getFileExtension(urlStr, filename) {
   const candidate = filename || urlStr;
@@ -78,6 +105,20 @@ function getFileExtension(urlStr, filename) {
   } catch {
     return '';
   }
+}
+
+function shouldInterceptDownload(url, filename, mime, extensionsSet) {
+  const ext = getFileExtension(url, filename);
+  if (ext && extensionsSet.has(ext)) {
+    return true;
+  }
+  if (mime) {
+    const normalized = mime.toLowerCase().split(';')[0].trim();
+    if (TRACKED_MIMES.has(normalized) || normalized.startsWith('video/') || normalized.startsWith('audio/')) {
+      return true;
+    }
+  }
+  return false;
 }
 
 async function sendToDesktopApp(payload) {
@@ -93,12 +134,34 @@ async function sendToDesktopApp(payload) {
   return resp.ok;
 }
 
+function cancelAndEraseImmediate(downloadId) {
+  try {
+    extApi.downloads.cancel(downloadId, () => {
+      void extApi.runtime.lastError;
+      try {
+        extApi.downloads.erase({ id: downloadId }, () => {
+          void extApi.runtime.lastError;
+        });
+      } catch {
+        // Ignore erase failure
+      }
+    });
+  } catch {
+    // Ignore cancel failure
+  }
+}
+
 extApi.runtime.onInstalled.addListener(() => {
   extApi.contextMenus.create({
     id: 'mdm-download-link',
     title: 'Baixar com Master Download Manager',
     contexts: ['link', 'video', 'audio']
   });
+  void refreshCache();
+});
+
+extApi.runtime.onStartup?.addListener(() => {
+  void refreshCache();
 });
 
 extApi.contextMenus.onClicked.addListener(async (info) => {
@@ -109,50 +172,62 @@ extApi.contextMenus.onClicked.addListener(async (info) => {
   if (!targetUrl || (!targetUrl.startsWith('http://') && !targetUrl.startsWith('https://'))) {
     return;
   }
-  const settings = await getSettings();
+  await refreshCache();
   await sendToDesktopApp({
     url: targetUrl,
     referrer: info.pageUrl,
-    autoStart: settings.autoStart
+    autoStart: cachedState.autoStart
   }).catch(() => undefined);
 });
 
-extApi.downloads.onCreated.addListener(async (item) => {
+extApi.downloads.onCreated.addListener((item) => {
   const url = item.finalUrl || item.url;
   if (!url || (!url.startsWith('http://') && !url.startsWith('https://'))) {
     return;
   }
 
-  const settings = await getSettings();
-  if (!settings.enabled) {
-    return;
+  // Fast synchronous path using warm cache so Chrome does not pop up Save As dialog
+  if (cachedState.online && cachedState.enabled && cachedState.browserEnabled) {
+    if (shouldInterceptDownload(url, item.filename, item.mime, cachedState.extensions)) {
+      cancelAndEraseImmediate(item.id);
+      void sendToDesktopApp({
+        url,
+        fileName: item.filename ? item.filename.split(/[\\/]/).pop() : undefined,
+        referrer: item.referrer || undefined,
+        autoStart: cachedState.autoStart
+      });
+      return;
+    }
   }
 
-  const { extensions, browserEnabled } = await fetchBridgeConfig();
-  if (!browserEnabled) {
-    return;
-  }
-
-  const ext = getFileExtension(url, item.filename);
-  if (!ext || !extensions.has(ext)) {
-    return;
-  }
-
-  const online = await isBridgeOnline();
-  if (!online) {
-    return;
-  }
-
-  try {
-    await extApi.downloads.cancel(item.id);
-    await extApi.downloads.erase({ id: item.id });
+  // Fallback async path if service worker just woke up with cold cache
+  void (async () => {
+    await refreshCache();
+    if (!cachedState.online || !cachedState.enabled || !cachedState.browserEnabled) {
+      return;
+    }
+    if (!shouldInterceptDownload(url, item.filename, item.mime, cachedState.extensions)) {
+      return;
+    }
+    cancelAndEraseImmediate(item.id);
     await sendToDesktopApp({
       url,
       fileName: item.filename ? item.filename.split(/[\\/]/).pop() : undefined,
       referrer: item.referrer || undefined,
-      autoStart: settings.autoStart
+      autoStart: cachedState.autoStart
     });
-  } catch {
-    // Ignore errors if download already finished before cancellation
+  })();
+});
+
+extApi.downloads.onDeterminingFilename?.addListener((item) => {
+  const url = item.finalUrl || item.url;
+  if (!url || (!url.startsWith('http://') && !url.startsWith('https://'))) {
+    return;
+  }
+  if (!cachedState.online || !cachedState.enabled || !cachedState.browserEnabled) {
+    return;
+  }
+  if (shouldInterceptDownload(url, item.filename, item.mime, cachedState.extensions)) {
+    cancelAndEraseImmediate(item.id);
   }
 });
