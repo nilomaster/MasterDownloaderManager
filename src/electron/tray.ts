@@ -1,4 +1,6 @@
 import { Menu, NativeImage, nativeImage, Tray } from 'electron';
+import { existsSync } from 'node:fs';
+import path from 'node:path';
 import zlib from 'node:zlib';
 
 function crc32(buf: Buffer): number {
@@ -24,6 +26,20 @@ function pngChunk(type: string, data: Buffer): Buffer {
 
 // Generates a crisp 16x16 download-arrow PNG icon without external asset files
 export function createTrayIcon(): NativeImage {
+  const candidates = [
+    process.resourcesPath ? path.resolve(process.resourcesPath, 'masterdownlaodermanager.ico') : '',
+    path.resolve(__dirname, '../../build/masterdownlaodermanager.ico'),
+  ].filter(Boolean);
+
+  for (const icoPath of candidates) {
+    if (existsSync(icoPath)) {
+      const loaded = nativeImage.createFromPath(icoPath);
+      if (!loaded.isEmpty()) {
+        return loaded;
+      }
+    }
+  }
+
   const width = 16;
   const height = 16;
   const raw = Buffer.alloc((width * 4 + 1) * height, 0);
