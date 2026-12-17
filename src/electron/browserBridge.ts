@@ -1,5 +1,5 @@
 import http from 'node:http';
-import { CategoryRule } from '../core/types';
+import { BrowserId, CategoryRule } from '../core/types';
 
 export interface BrowserDownloadPayload {
   url: string;
@@ -12,6 +12,7 @@ export interface BrowserDownloadPayload {
 export interface BrowserBridgeOptions {
   port: number;
   getCategories: () => CategoryRule[];
+  getEnabledBrowsers?: () => Record<BrowserId, boolean>;
   onDownloadRequest: (payload: BrowserDownloadPayload) => void;
 }
 
@@ -19,12 +20,14 @@ export class BrowserBridgeServer {
   private server: http.Server | null = null;
   private readonly port: number;
   private readonly getCategories: () => CategoryRule[];
+  private readonly getEnabledBrowsers?: () => Record<BrowserId, boolean>;
   private readonly onDownloadRequest: (payload: BrowserDownloadPayload) => void;
   private boundPort: number | null = null;
 
   constructor(options: BrowserBridgeOptions) {
     this.port = options.port;
     this.getCategories = options.getCategories;
+    this.getEnabledBrowsers = options.getEnabledBrowsers;
     this.onDownloadRequest = options.onDownloadRequest;
   }
 
@@ -60,8 +63,9 @@ export class BrowserBridgeServer {
 
       if (req.method === 'GET' && reqPath === '/config') {
         const extensions = this.getCategories().flatMap((c) => c.extensions);
+        const enabledBrowsers = this.getEnabledBrowsers ? this.getEnabledBrowsers() : undefined;
         res.statusCode = 200;
-        res.end(JSON.stringify({ ok: true, extensions }));
+        res.end(JSON.stringify({ ok: true, extensions, enabledBrowsers }));
         return;
       }
 

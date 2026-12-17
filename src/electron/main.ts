@@ -1,9 +1,14 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, shell } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, shell } from 'electron';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createDefaultConfig, DownloadEngine } from '../core/downloadEngine';
-import { DownloadOptions, DownloadProgress, EngineConfig } from '../core/types';
+import { BrowserId, DownloadOptions, DownloadProgress, EngineConfig } from '../core/types';
 import { BrowserBridgeServer } from './browserBridge';
+import {
+  detectInstalledBrowsers,
+  launchBrowserExtensionsPage,
+  resolveExtensionDirectory,
+} from './browserDetector';
 import { ClipboardWatcher } from './clipboardWatcher';
 import { AppTray, createTrayIcon } from './tray';
 
@@ -144,6 +149,26 @@ function registerIpcHandlers(): void {
     return merged;
   });
 
+  ipcMain.handle('mdm:detect-browsers', () => detectInstalledBrowsers());
+
+  ipcMain.handle('mdm:copy-extension-path', () => {
+    const extDir = resolveExtensionDirectory(app.getAppPath());
+    clipboard.writeText(extDir);
+    return extDir;
+  });
+
+  ipcMain.handle('mdm:open-browser-extension-setup', async (_evt, browserId: BrowserId) => {
+    const extDir = resolveExtensionDirectory(app.getAppPath());
+    clipboard.writeText(extDir);
+    const browsers = await detectInstalledBrowsers();
+    const target = browsers.find((b) => b.id === browserId);
+    if (!target) {
+      return { launched: false, extensionDir: extDir, extensionsUrl: '' };
+    }
+    const launched = launchBrowserExtensionsPage(target);
+    return { launched, extensionDir: extDir, extensionsUrl: target.extensionsUrl };
+  });
+
   ipcMain.handle('mdm:select-folder', async (_evt, defaultPath?: string) => {
     if (!mainWindow) {
       return null;
@@ -247,6 +272,7 @@ app.whenReady().then(async () => {
   browserBridge = new BrowserBridgeServer({
     port: currentConfig.browserBridgePort,
     getCategories: () => currentConfig.categories,
+    getEnabledBrowsers: () => currentConfig.enabledBrowsers,
     onDownloadRequest: (payload) => {
       if (payload.autoStart && engine) {
         const headers: Record<string, string> = {};

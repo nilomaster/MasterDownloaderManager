@@ -1,5 +1,7 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import {
+  BrowserId,
+  DetectedBrowser,
   DownloadOptions,
   DownloadProgress,
   DownloadRecord,
@@ -21,6 +23,13 @@ export interface MdmApi {
   isQueueRunning: () => Promise<boolean>;
   getConfig: () => Promise<EngineConfig>;
   saveConfig: (partial: Partial<EngineConfig>) => Promise<EngineConfig>;
+  detectBrowsers: () => Promise<DetectedBrowser[]>;
+  openBrowserExtensionSetup: (browserId: BrowserId) => Promise<{
+    launched: boolean;
+    extensionDir: string;
+    extensionsUrl: string;
+  }>;
+  copyExtensionPath: () => Promise<string>;
   selectFolder: (defaultPath?: string) => Promise<string | null>;
   openFolder: (targetPath: string) => Promise<void>;
   openFile: (filePath: string) => Promise<void>;
@@ -56,6 +65,10 @@ const api: MdmApi = {
   isQueueRunning: () => ipcRenderer.invoke('mdm:is-queue-running'),
   getConfig: () => ipcRenderer.invoke('mdm:get-config'),
   saveConfig: (partial) => ipcRenderer.invoke('mdm:save-config', partial),
+  detectBrowsers: () => ipcRenderer.invoke('mdm:detect-browsers'),
+  openBrowserExtensionSetup: (browserId) =>
+    ipcRenderer.invoke('mdm:open-browser-extension-setup', browserId),
+  copyExtensionPath: () => ipcRenderer.invoke('mdm:copy-extension-path'),
   selectFolder: (defaultPath) => ipcRenderer.invoke('mdm:select-folder', defaultPath),
   openFolder: (targetPath) => ipcRenderer.invoke('mdm:open-folder', targetPath),
   openFile: (filePath) => ipcRenderer.invoke('mdm:open-file', filePath),
