@@ -2,14 +2,12 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   Archive,
   CheckCircle2,
-  Clock,
   FileText,
   Film,
   Folder,
   FolderOpen,
+  Globe,
   Hand,
-  ListEnd,
-  ListX,
   Music,
   Package,
   Play,
@@ -26,9 +24,9 @@ import {
   EngineConfig,
 } from '../core/types';
 import { AddUrlModal } from './components/AddUrlModal';
+import { BrowsersModal } from './components/BrowsersModal';
 import { DetailsModal } from './components/DetailsModal';
 import { OptionsModal } from './components/OptionsModal';
-import { SchedulerModal } from './components/SchedulerModal';
 import { formatBytes, formatDate, formatEta, formatSpeed, formatStatusLabel } from './formatters';
 
 type SidebarFilter =
@@ -47,7 +45,8 @@ export const App: React.FC = () => {
   const [showAddModal, setShowAddModal] = useState(false);
   const [prefillUrl, setPrefillUrl] = useState('');
   const [showOptionsModal, setShowOptionsModal] = useState(false);
-  const [showSchedulerModal, setShowSchedulerModal] = useState(false);
+  const [showBrowsersModal, setShowBrowsersModal] = useState(false);
+  const [autoLimitBytes, setAutoLimitBytes] = useState<number>(0);
   const [detailsId, setDetailsId] = useState<string | null>(null);
   const [openMenu, setOpenMenu] = useState<string | null>(null);
 
@@ -103,6 +102,9 @@ export const App: React.FC = () => {
       }),
       window.mdmApi.onQueueState((running) => {
         setQueueRunning(running);
+      }),
+      window.mdmApi.onBandwidthLimit(({ limitBytesPerSec, auto }) => {
+        setAutoLimitBytes(auto ? limitBytesPerSec : 0);
       }),
       window.mdmApi.onOpenAddUrl((url) => {
         setPrefillUrl(url);
@@ -376,40 +378,6 @@ export const App: React.FC = () => {
           <span>Excluir</span>
         </button>
 
-        <div className="toolbar-sep" />
-
-        <button type="button" className="toolbar-btn" onClick={() => setShowOptionsModal(true)}>
-          <Settings size={22} color="#6366f1" />
-          <span>Opcoes</span>
-        </button>
-
-        <button type="button" className="toolbar-btn" onClick={() => setShowSchedulerModal(true)}>
-          <Clock size={22} color="#a855f7" />
-          <span>Agendar</span>
-        </button>
-
-        <div className="toolbar-sep" />
-
-        <button
-          type="button"
-          className="toolbar-btn"
-          disabled={queueRunning}
-          onClick={() => void window.mdmApi.startQueue()}
-        >
-          <ListEnd size={22} color="#0284c7" />
-          <span>Iniciar fila</span>
-        </button>
-
-        <button
-          type="button"
-          className="toolbar-btn"
-          disabled={!queueRunning}
-          onClick={() => void window.mdmApi.stopQueue()}
-        >
-          <ListX size={22} color="#7c3aed" />
-          <span>Parar fila</span>
-        </button>
-
         {selectedRecord?.destinationPath && (
           <>
             <div className="toolbar-sep" />
@@ -423,6 +391,25 @@ export const App: React.FC = () => {
             </button>
           </>
         )}
+
+        <button
+          type="button"
+          className="toolbar-btn"
+          style={{ marginLeft: 'auto' }}
+          onClick={() => setShowOptionsModal(true)}
+        >
+          <Settings size={22} color="#6366f1" />
+          <span>Opcoes</span>
+        </button>
+
+        <button
+          type="button"
+          className="toolbar-btn"
+          onClick={() => setShowBrowsersModal(true)}
+        >
+          <Globe size={22} color="#16a34a" />
+          <span>Navegadores</span>
+        </button>
       </div>
 
       {/* Main split content */}
@@ -599,7 +586,11 @@ export const App: React.FC = () => {
         <span>
           Total: {downloads.length} | Ativos: {activeDownloads.length} | Fila:{' '}
           {queueRunning ? 'Em execucao' : 'Parada'}
-          {config?.maxSpeedBytesPerSec ? ` | Limite: ${formatSpeed(config.maxSpeedBytesPerSec)}` : ''}
+          {config?.maxSpeedBytesPerSec
+            ? ` | Limite: ${formatSpeed(config.maxSpeedBytesPerSec)}`
+            : config?.autoBandwidth
+              ? ` | Banda Auto: ${autoLimitBytes > 0 ? formatSpeed(autoLimitBytes) : 'Livre'}`
+              : ''}
           {config?.schedule.enabled ? ` | Agendado: ${config.schedule.startTime}` : ''}
         </span>
         <span>
@@ -628,10 +619,10 @@ export const App: React.FC = () => {
         />
       )}
 
-      {showSchedulerModal && config && (
-        <SchedulerModal
+      {showBrowsersModal && config && (
+        <BrowsersModal
           config={config}
-          onClose={() => setShowSchedulerModal(false)}
+          onClose={() => setShowBrowsersModal(false)}
           onSave={handleSaveConfig}
         />
       )}

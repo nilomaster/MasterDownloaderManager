@@ -26,6 +26,17 @@ export const OptionsModal: React.FC<OptionsModalProps> = ({ config, onClose, onS
   const [enabledBrowsers, setEnabledBrowsers] = useState<Record<BrowserId, boolean>>(
     config.enabledBrowsers
   );
+  const initialLimitEnabled = config.maxSpeedBytesPerSec > 0;
+  const initialIsMb = config.maxSpeedBytesPerSec >= 1024 * 1024;
+  const [autoBandwidth, setAutoBandwidth] = useState(config.autoBandwidth);
+  const [limitEnabled, setLimitEnabled] = useState(initialLimitEnabled);
+  const [limitUnit, setLimitUnit] = useState<'KB' | 'MB'>(initialIsMb ? 'MB' : 'KB');
+  const [limitValue, setLimitValue] = useState<number>(() => {
+    if (!initialLimitEnabled) return 12;
+    return initialIsMb
+      ? Number((config.maxSpeedBytesPerSec / (1024 * 1024)).toFixed(2))
+      : Math.round(config.maxSpeedBytesPerSec / 1024);
+  });
   const [browsers, setBrowsers] = useState<DetectedBrowser[]>([]);
   const [browserFeedback, setBrowserFeedback] = useState('');
   const [saving, setSaving] = useState(false);
@@ -66,11 +77,17 @@ export const OptionsModal: React.FC<OptionsModalProps> = ({ config, onClose, onS
   const handleSave = async () => {
     setSaving(true);
     try {
+      const multiplier = limitUnit === 'MB' ? 1024 * 1024 : 1024;
+      const maxSpeedBytesPerSec =
+        limitEnabled && limitValue > 0 ? Math.round(limitValue * multiplier) : 0;
+
       await onSave({
         defaultDownloadDir,
         tempDir,
         defaultConnections,
         maxConcurrentDownloads,
+        maxSpeedBytesPerSec,
+        autoBandwidth: limitEnabled ? false : autoBandwidth,
         userAgent,
         duplicatePolicy,
         maxRetries,
@@ -362,6 +379,48 @@ export const OptionsModal: React.FC<OptionsModalProps> = ({ config, onClose, onS
                   onChange={(e) => setMaxRetries(Math.max(0, Number(e.target.value)))}
                 />
               </div>
+
+              <hr style={{ width: '100%', border: 'none', borderTop: '1px solid #d4d4d4', margin: '4px 0' }} />
+              <strong>Limite de velocidade</strong>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
+                <input
+                  type="checkbox"
+                  checked={limitEnabled}
+                  onChange={(e) => setLimitEnabled(e.target.checked)}
+                />
+                <span>Limitar velocidade maxima global em:</span>
+              </label>
+              <div className="form-row">
+                <input
+                  type="number"
+                  min={1}
+                  step="any"
+                  className="win-input"
+                  style={{ width: 100 }}
+                  disabled={!limitEnabled}
+                  value={limitValue}
+                  onChange={(e) => setLimitValue(Math.max(1, Number(e.target.value)))}
+                />
+                <select
+                  className="win-input"
+                  style={{ width: 90 }}
+                  disabled={!limitEnabled}
+                  value={limitUnit}
+                  onChange={(e) => setLimitUnit(e.target.value as 'KB' | 'MB')}
+                >
+                  <option value="KB">KB/s</option>
+                  <option value="MB">MB/s</option>
+                </select>
+              </div>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
+                <input
+                  type="checkbox"
+                  checked={autoBandwidth && !limitEnabled}
+                  disabled={limitEnabled}
+                  onChange={(e) => setAutoBandwidth(e.target.checked)}
+                />
+                <span>Ajuste automatico de banda (experimental)</span>
+              </label>
             </div>
           )}
         </div>

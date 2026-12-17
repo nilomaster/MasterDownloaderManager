@@ -3,6 +3,7 @@ import { EventEmitter } from 'node:events';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { AdaptiveBandwidthController } from './adaptiveBandwidth';
 import { DEFAULT_CATEGORIES, resolveCategoryByFileName, resolveCategoryFolder } from './categories';
 import { DownloadTask } from './downloadTask';
 import { MetadataStore } from './metadataStore';
@@ -26,6 +27,7 @@ export interface DownloadEngineEvents {
   'task-removed': (id: string) => void;
   'queue-state': (running: boolean) => void;
   'queue-completed': () => void;
+  'bandwidth-limit': (payload: { limitBytesPerSec: number; auto: boolean }) => void;
 }
 
 export function createDefaultConfig(overrides: Partial<EngineConfig> = {}): EngineConfig {
@@ -38,6 +40,7 @@ export function createDefaultConfig(overrides: Partial<EngineConfig> = {}): Engi
     defaultConnections: overrides.defaultConnections ?? 8,
     maxConcurrentDownloads: overrides.maxConcurrentDownloads ?? 3,
     maxSpeedBytesPerSec: overrides.maxSpeedBytesPerSec ?? 0,
+    autoBandwidth: overrides.autoBandwidth ?? false,
     userAgent: overrides.userAgent ?? 'MasterDownloaderManager/0.1 (Windows NT 10.0; Win64; x64)',
     maxRetries: overrides.maxRetries ?? 3,
     retryDelayMs: overrides.retryDelayMs ?? 1000,
@@ -72,6 +75,7 @@ export class DownloadEngine extends EventEmitter {
   private readonly config: EngineConfig;
   private readonly store: MetadataStore;
   private readonly rateLimiter: TokenBucketLimiter;
+  private readonly adaptiveBandwidth: AdaptiveBandwidthController;
   private readonly tasks = new Map<string, DownloadTask>();
   private readonly order: string[] = [];
   private readonly activeIds = new Set<string>();
@@ -83,16 +87,58 @@ export class DownloadEngine extends EventEmitter {
     this.config = createDefaultConfig(configOverrides);
     this.store = new MetadataStore(this.config.tempDir);
     this.rateLimiter = new TokenBucketLimiter(this.config.maxSpeedBytesPerSec);
+    this.adaptiveBandwidth = new AdaptiveBandwidthController({
+      getCurrentSpeedBytesPerSec: () => {
+        let sum = 0;
+        for (const id of this.activeIds) {
+          sum += this.tasks.get(id)?.getProgress().speedBytesPerSec ?? 0;
+        }
+        return sum;
+      },
+      hasActiveDownloads: () => this.activeIds.size > 0,
+      onLimitChanged: (limit) => {
+        if (this.config.maxSpeedBytesPerSec <= 0 && this.config.autoBandwidth) {
+          this.rateLimiter.setRate(limit);
+          this.emit('bandwidth-limit', { limitBytesPerSec: limit, auto: true });
+        }
+      },
+    });
   }
 
   setSpeedLimit(bytesPerSec: number): void {
     const normalized = Math.max(0, Math.round(bytesPerSec));
     this.config.maxSpeedBytesPerSec = normalized;
-    this.rateLimiter.setRate(normalized);
+    if (normalized > 0) {
+      this.adaptiveBandwidth.setEnabled(false);
+      this.rateLimiter.setRate(normalized);
+      this.emit('bandwidth-limit', { limitBytesPerSec: normalized, auto: false });
+    } else {
+      this.rateLimiter.setRate(0);
+      this.adaptiveBandwidth.setEnabled(this.config.autoBandwidth);
+      this.emit('bandwidth-limit', {
+        limitBytesPerSec: this.adaptiveBandwidth.getCurrentLimit(),
+        auto: this.config.autoBandwidth,
+      });
+    }
+  }
+
+  setAutoBandwidth(enabled: boolean): void {
+    this.config.autoBandwidth = enabled;
+    if (this.config.maxSpeedBytesPerSec <= 0) {
+      this.adaptiveBandwidth.setEnabled(enabled);
+      this.emit('bandwidth-limit', {
+        limitBytesPerSec: enabled ? this.adaptiveBandwidth.getCurrentLimit() : 0,
+        auto: enabled,
+      });
+    }
   }
 
   getSpeedLimit(): number {
     return this.rateLimiter.getRate();
+  }
+
+  destroy(): void {
+    this.adaptiveBandwidth.stop();
   }
 
   override on<K extends keyof DownloadEngineEvents>(
@@ -132,6 +178,10 @@ export class DownloadEngine extends EventEmitter {
       const task = this.createTaskInstance(record);
       this.tasks.set(record.id, task);
       this.order.push(record.id);
+    }
+
+    if (this.config.maxSpeedBytesPerSec <= 0 && this.config.autoBandwidth) {
+      this.adaptiveBandwidth.setEnabled(true);
     }
   }
 
