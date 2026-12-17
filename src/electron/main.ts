@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createDefaultConfig, DownloadEngine } from '../core/downloadEngine';
 import { DownloadOptions, DownloadProgress, EngineConfig } from '../core/types';
+import { BrowserBridgeServer } from './browserBridge';
 import { ClipboardWatcher } from './clipboardWatcher';
 import { AppTray, createTrayIcon } from './tray';
 
@@ -10,6 +11,7 @@ let mainWindow: BrowserWindow | null = null;
 let engine: DownloadEngine | null = null;
 let appTray: AppTray | null = null;
 let clipboardWatcher: ClipboardWatcher | null = null;
+let browserBridge: BrowserBridgeServer | null = null;
 let currentConfig: EngineConfig = createDefaultConfig();
 let isQuitting = false;
 
@@ -134,6 +136,11 @@ function registerIpcHandlers(): void {
     await saveConfigFile(merged);
     clipboardWatcher?.setCategories(merged.categories);
     clipboardWatcher?.setEnabled(merged.monitorClipboard);
+    if (merged.enableBrowserIntegration) {
+      await browserBridge?.start().catch(() => undefined);
+    } else {
+      await browserBridge?.stop().catch(() => undefined);
+    }
     return merged;
   });
 
@@ -237,6 +244,33 @@ app.whenReady().then(async () => {
   });
   clipboardWatcher.setEnabled(currentConfig.monitorClipboard);
 
+  browserBridge = new BrowserBridgeServer({
+    port: currentConfig.browserBridgePort,
+    getCategories: () => currentConfig.categories,
+    onDownloadRequest: (payload) => {
+      if (payload.autoStart && engine) {
+        const headers: Record<string, string> = {};
+        if (payload.referrer) {
+          headers['Referer'] = payload.referrer;
+        }
+        void engine.addDownload(
+          {
+            url: payload.url,
+            fileName: payload.fileName,
+            userAgent: payload.userAgent,
+            headers: Object.keys(headers).length > 0 ? headers : undefined,
+          },
+          true
+        );
+        return;
+      }
+      openAddUrlInUi(payload.url);
+    },
+  });
+  if (currentConfig.enableBrowserIntegration) {
+    void browserBridge.start().catch(() => undefined);
+  }
+
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) {
       void createWindow();
@@ -249,6 +283,7 @@ app.whenReady().then(async () => {
 app.on('before-quit', () => {
   isQuitting = true;
   clipboardWatcher?.stop();
+  void browserBridge?.stop();
   appTray?.destroy();
 });
 

@@ -135,5 +135,7 @@ export interface EngineConfig {
   duplicatePolicy: DuplicatePolicy;
   monitorClipboard: boolean;
   minimizeToTray: boolean;
+  enableBrowserIntegration: boolean;
+  browserBridgePort: number;
   categories: CategoryRule[];
 }
