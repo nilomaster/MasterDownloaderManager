@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { BrowserId, DetectedBrowser } from '../core/types';
@@ -126,5 +127,11 @@ export function launchBrowserExtensionsPage(browser: DetectedBrowser): boolean {
 }
 
 export function resolveExtensionDirectory(appRootDir: string): string {
+  if (process.resourcesPath) {
+    const packagedPath = path.resolve(process.resourcesPath, 'browser-extension');
+    if (existsSync(packagedPath)) {
+      return packagedPath;
+    }
+  }
   return path.resolve(appRootDir, 'browser-extension');
 }
