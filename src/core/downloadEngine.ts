@@ -68,6 +68,16 @@ export function createDefaultConfig(overrides: Partial<EngineConfig> = {}): Engi
       onQueueCompleteAction: 'none',
       ...(overrides.schedule ?? {}),
     },
+    proxy: {
+      mode: 'none',
+      protocol: 'http',
+      host: '',
+      port: 8080,
+      username: '',
+      password: '',
+      bypassList: ['localhost', '127.0.0.1'],
+      ...(overrides.proxy ?? {}),
+    },
     categories: overrides.categories ?? DEFAULT_CATEGORIES,
   };
 }
@@ -136,6 +146,13 @@ export class DownloadEngine extends EventEmitter {
 
   getSpeedLimit(): number {
     return this.rateLimiter.getRate();
+  }
+
+  updateProxyConfig(proxy: EngineConfig['proxy']): void {
+    this.config.proxy = {
+      ...proxy,
+      bypassList: [...proxy.bypassList],
+    };
   }
 
   destroy(): void {

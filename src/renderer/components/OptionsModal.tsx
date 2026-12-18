@@ -1,5 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { BrowserId, DetectedBrowser, DuplicatePolicy, EngineConfig } from '../../core/types';
+import {
+  BrowserId,
+  DetectedBrowser,
+  DuplicatePolicy,
+  EngineConfig,
+  ProxyProtocol,
+} from '../../core/types';
 
 interface OptionsModalProps {
   config: EngineConfig;
@@ -7,7 +13,7 @@ interface OptionsModalProps {
   onSave: (partial: Partial<EngineConfig>) => Promise<void>;
 }
 
-type TabKey = 'geral' | 'tipos' | 'salvar' | 'downloads' | 'conexao';
+type TabKey = 'geral' | 'tipos' | 'salvar' | 'downloads' | 'conexao' | 'proxy';
 
 export const OptionsModal: React.FC<OptionsModalProps> = ({ config, onClose, onSave }) => {
   const [tab, setTab] = useState<TabKey>('geral');
@@ -40,6 +46,13 @@ export const OptionsModal: React.FC<OptionsModalProps> = ({ config, onClose, onS
   });
   const [browsers, setBrowsers] = useState<DetectedBrowser[]>([]);
   const [browserFeedback, setBrowserFeedback] = useState('');
+  const [proxyMode, setProxyMode] = useState<'none' | 'manual'>(config.proxy.mode);
+  const [proxyProtocol, setProxyProtocol] = useState<ProxyProtocol>(config.proxy.protocol);
+  const [proxyHost, setProxyHost] = useState(config.proxy.host);
+  const [proxyPort, setProxyPort] = useState(config.proxy.port);
+  const [proxyUsername, setProxyUsername] = useState(config.proxy.username ?? '');
+  const [proxyPassword, setProxyPassword] = useState(config.proxy.password ?? '');
+  const [proxyBypass, setProxyBypass] = useState(config.proxy.bypassList.join(', '));
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -97,6 +110,18 @@ export const OptionsModal: React.FC<OptionsModalProps> = ({ config, onClose, onS
         launchAtStartup,
         enableBrowserIntegration,
         enabledBrowsers,
+        proxy: {
+          mode: proxyMode,
+          protocol: proxyProtocol,
+          host: proxyHost.trim(),
+          port: Number(proxyPort) || 8080,
+          username: proxyUsername.trim() || undefined,
+          password: proxyPassword || undefined,
+          bypassList: proxyBypass
+            .split(/[,\s;]+/)
+            .map((s) => s.trim())
+            .filter(Boolean),
+        },
       });
       onClose();
     } finally {
@@ -149,7 +174,14 @@ export const OptionsModal: React.FC<OptionsModalProps> = ({ config, onClose, onS
               className={`tab-btn ${tab === 'conexao' ? 'active' : ''}`}
               onClick={() => setTab('conexao')}
             >
-              Conexao
+              Conexão
+            </button>
+            <button
+              type="button"
+              className={`tab-btn ${tab === 'proxy' ? 'active' : ''}`}
+              onClick={() => setTab('proxy')}
+            >
+              Proxy/Socks
             </button>
           </div>
 
@@ -431,6 +463,101 @@ export const OptionsModal: React.FC<OptionsModalProps> = ({ config, onClose, onS
                 />
                 <span>Ajuste automatico de banda (experimental)</span>
               </label>
+            </div>
+          )}
+
+          {tab === 'proxy' && (
+            <div className="fieldset-box">
+              <strong>Configuração de Proxy (HTTP / HTTPS / SOCKS5)</strong>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
+                <input
+                  type="radio"
+                  name="mdm-proxy-mode"
+                  checked={proxyMode === 'none'}
+                  onChange={() => setProxyMode('none')}
+                />
+                <span>Sem proxy (conexão direta)</span>
+              </label>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
+                <input
+                  type="radio"
+                  name="mdm-proxy-mode"
+                  checked={proxyMode === 'manual'}
+                  onChange={() => setProxyMode('manual')}
+                />
+                <span>Usar servidor proxy manual</span>
+              </label>
+
+              <div className="form-row">
+                <label style={{ minWidth: 90 }}>Protocolo</label>
+                <select
+                  className="win-input"
+                  style={{ width: 120 }}
+                  disabled={proxyMode !== 'manual'}
+                  value={proxyProtocol}
+                  onChange={(e) => setProxyProtocol(e.target.value as ProxyProtocol)}
+                >
+                  <option value="http">HTTP</option>
+                  <option value="https">HTTPS</option>
+                  <option value="socks5">SOCKS5</option>
+                </select>
+              </div>
+
+              <div className="form-row">
+                <label style={{ minWidth: 90 }}>Endereço</label>
+                <input
+                  type="text"
+                  className="win-input"
+                  placeholder="127.0.0.1 ou proxy.exemplo.com"
+                  disabled={proxyMode !== 'manual'}
+                  value={proxyHost}
+                  onChange={(e) => setProxyHost(e.target.value)}
+                />
+                <label style={{ minWidth: 42 }}>Porta</label>
+                <input
+                  type="number"
+                  min={1}
+                  max={65535}
+                  className="win-input"
+                  style={{ width: 90 }}
+                  disabled={proxyMode !== 'manual'}
+                  value={proxyPort}
+                  onChange={(e) => setProxyPort(Number(e.target.value))}
+                />
+              </div>
+
+              <div className="form-row">
+                <label style={{ minWidth: 90 }}>Usuário</label>
+                <input
+                  type="text"
+                  className="win-input"
+                  placeholder="Opcional"
+                  disabled={proxyMode !== 'manual'}
+                  value={proxyUsername}
+                  onChange={(e) => setProxyUsername(e.target.value)}
+                />
+                <label style={{ minWidth: 42 }}>Senha</label>
+                <input
+                  type="password"
+                  className="win-input"
+                  placeholder="Opcional"
+                  disabled={proxyMode !== 'manual'}
+                  value={proxyPassword}
+                  onChange={(e) => setProxyPassword(e.target.value)}
+                />
+              </div>
+
+              <div className="form-row">
+                <label style={{ minWidth: 90 }}>Exceções</label>
+                <input
+                  type="text"
+                  className="win-input"
+                  placeholder="localhost, 127.0.0.1, *.local"
+                  disabled={proxyMode !== 'manual'}
+                  value={proxyBypass}
+                  onChange={(e) => setProxyBypass(e.target.value)}
+                />
+              </div>
             </div>
           )}
         </div>

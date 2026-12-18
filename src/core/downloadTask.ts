@@ -7,6 +7,7 @@ import { pipeline } from 'node:stream/promises';
 import { resolveCategoryByFileName, resolveCategoryFolder } from './categories';
 import { probeRemoteFile } from './httpProbe';
 import { MetadataStore } from './metadataStore';
+import { createProxyDispatcher } from './proxyDispatcher';
 import { TokenBucketLimiter } from './rateLimiter';
 import {
   DownloadProgress,
@@ -190,6 +191,7 @@ export class DownloadTask extends EventEmitter {
       userAgent: this.record.userAgent ?? this.config.userAgent,
       auth: this.record.auth,
       headers: this.record.headers,
+      proxy: this.config.proxy,
       timeoutMs: this.requestTimeoutMs,
     });
 
@@ -298,6 +300,7 @@ export class DownloadTask extends EventEmitter {
       userAgent: this.record.userAgent ?? this.config.userAgent,
       auth: this.record.auth,
       headers: this.record.headers,
+      proxy: this.config.proxy,
       timeoutMs: this.requestTimeoutMs,
       signal,
     });
@@ -477,12 +480,16 @@ export class DownloadTask extends EventEmitter {
     this.activeConnections += 1;
 
     try {
-      const response = await fetch(this.record.finalUrl || this.record.url, {
+      const targetUrl = this.record.finalUrl || this.record.url;
+      const dispatcher = createProxyDispatcher(this.config.proxy, targetUrl);
+      const reqInit = {
         method: 'GET',
         headers,
         redirect: 'follow',
         signal,
-      });
+        ...(dispatcher ? { dispatcher } : {}),
+      };
+      const response = await fetch(targetUrl, reqInit as RequestInit);
 
       if (!response.ok && response.status !== 206) {
         throw new Error(`HTTP ${response.status} ${response.statusText}`.trim());

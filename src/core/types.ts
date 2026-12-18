@@ -140,6 +140,18 @@ export interface DownloadRecord {
 
 export type QueueCompleteAction = 'none' | 'notify' | 'sleep' | 'shutdown';
 
+export type ProxyProtocol = 'http' | 'https' | 'socks5';
+
+export interface ProxyConfig {
+  mode: 'none' | 'manual';
+  protocol: ProxyProtocol;
+  host: string;
+  port: number;
+  username?: string;
+  password?: string;
+  bypassList: string[];
+}
+
 export interface ScheduleConfig {
   enabled: boolean;
   startTime: string; // HH:MM
@@ -168,5 +180,6 @@ export interface EngineConfig {
   browserBridgePort: number;
   enabledBrowsers: Record<BrowserId, boolean>;
   schedule: ScheduleConfig;
+  proxy: ProxyConfig;
   categories: CategoryRule[];
 }

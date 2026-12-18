@@ -159,6 +159,7 @@ function registerIpcHandlers(): void {
     await saveConfigFile(merged);
     engine?.setAutoBandwidth(merged.autoBandwidth);
     engine?.setSpeedLimit(merged.maxSpeedBytesPerSec);
+    engine?.updateProxyConfig(merged.proxy);
     queueScheduler?.updateConfig(merged.schedule);
     clipboardWatcher?.setCategories(merged.categories);
     clipboardWatcher?.setEnabled(merged.monitorClipboard);
