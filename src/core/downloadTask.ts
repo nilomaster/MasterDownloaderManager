@@ -177,6 +177,50 @@ export class DownloadTask extends EventEmitter {
     await this.setStatus('canceled');
   }
 
+  async updateUrl(newUrl: string): Promise<DownloadRecord> {
+    if (this.activePromise) {
+      throw new Error('Pause o download antes de atualizar a URL.');
+    }
+    if (this.record.status === 'completed') {
+      throw new Error('Download ja foi concluido.');
+    }
+
+    const info = await probeRemoteFile({
+      url: newUrl,
+      userAgent: this.record.userAgent ?? this.config.userAgent,
+      auth: this.record.auth,
+      headers: this.record.headers,
+      timeoutMs: this.requestTimeoutMs,
+    });
+
+    if (
+      this.record.totalSize !== null &&
+      info.totalSize !== null &&
+      info.totalSize !== this.record.totalSize
+    ) {
+      throw new Error(
+        `Tamanho divergente no novo link (${info.totalSize} bytes vs ${this.record.totalSize} bytes).`
+      );
+    }
+
+    if (this.record.segments.length > 1 && !info.acceptRanges) {
+      throw new Error('O novo servidor nao suporta retomada por partes (Range).');
+    }
+
+    this.record.url = newUrl;
+    this.record.finalUrl = info.finalUrl;
+    this.record.etag = info.etag;
+    this.record.lastModified = info.lastModified;
+    this.record.error = undefined;
+
+    const nextStatus: DownloadStatus =
+      this.record.status === 'error' || this.record.status === 'canceled'
+        ? 'paused'
+        : this.record.status;
+    await this.setStatus(nextStatus);
+    return this.getRecord();
+  }
+
   private async run(): Promise<DownloadRecord> {
     const signal = this.abortController!.signal;
 

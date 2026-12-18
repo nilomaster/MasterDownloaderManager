@@ -16,6 +16,8 @@ export interface MdmApi {
   startDownload: (id: string) => Promise<DownloadRecord>;
   pauseDownload: (id: string) => Promise<void>;
   resumeDownload: (id: string) => Promise<DownloadRecord>;
+  refreshDownloadUrl: (id: string, newUrl: string, resumeAfter?: boolean) => Promise<DownloadRecord>;
+  computeChecksums: (filePath: string) => Promise<{ md5: string; sha256: string; size: number }>;
   pauseAll: () => Promise<void>;
   removeDownload: (id: string, deleteFile?: boolean) => Promise<void>;
   startQueue: () => Promise<void>;
@@ -60,6 +62,9 @@ const api: MdmApi = {
   startDownload: (id) => ipcRenderer.invoke('mdm:start-download', id),
   pauseDownload: (id) => ipcRenderer.invoke('mdm:pause-download', id),
   resumeDownload: (id) => ipcRenderer.invoke('mdm:resume-download', id),
+  refreshDownloadUrl: (id, newUrl, resumeAfter = true) =>
+    ipcRenderer.invoke('mdm:refresh-url', id, newUrl, resumeAfter),
+  computeChecksums: (filePath) => ipcRenderer.invoke('mdm:compute-checksums', filePath),
   pauseAll: () => ipcRenderer.invoke('mdm:pause-all'),
   removeDownload: (id, deleteFile = false) => ipcRenderer.invoke('mdm:remove-download', id, deleteFile),
   startQueue: () => ipcRenderer.invoke('mdm:start-queue'),

@@ -20,6 +20,7 @@ export const OptionsModal: React.FC<OptionsModalProps> = ({ config, onClose, onS
   const [maxRetries, setMaxRetries] = useState(config.maxRetries);
   const [monitorClipboard, setMonitorClipboard] = useState(config.monitorClipboard);
   const [minimizeToTray, setMinimizeToTray] = useState(config.minimizeToTray);
+  const [launchAtStartup, setLaunchAtStartup] = useState(config.launchAtStartup);
   const [enableBrowserIntegration, setEnableBrowserIntegration] = useState(
     config.enableBrowserIntegration
   );
@@ -93,6 +94,7 @@ export const OptionsModal: React.FC<OptionsModalProps> = ({ config, onClose, onS
         maxRetries,
         monitorClipboard,
         minimizeToTray,
+        launchAtStartup,
         enableBrowserIntegration,
         enabledBrowsers,
       });
@@ -170,6 +172,14 @@ export const OptionsModal: React.FC<OptionsModalProps> = ({ config, onClose, onS
                     onChange={(e) => setMinimizeToTray(e.target.checked)}
                   />
                   <span>Minimizar para a bandeja do sistema ao fechar a janela</span>
+                </label>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
+                  <input
+                    type="checkbox"
+                    checked={launchAtStartup}
+                    onChange={(e) => setLaunchAtStartup(e.target.checked)}
+                  />
+                  <span>Iniciar o Master Download Manager automaticamente com o Windows</span>
                 </label>
                 <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
                   <input

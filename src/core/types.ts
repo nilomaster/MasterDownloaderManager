@@ -163,6 +163,7 @@ export interface EngineConfig {
   duplicatePolicy: DuplicatePolicy;
   monitorClipboard: boolean;
   minimizeToTray: boolean;
+  launchAtStartup: boolean;
   enableBrowserIntegration: boolean;
   browserBridgePort: number;
   enabledBrowsers: Record<BrowserId, boolean>;

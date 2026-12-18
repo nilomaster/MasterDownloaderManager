@@ -49,6 +49,7 @@ export function createDefaultConfig(overrides: Partial<EngineConfig> = {}): Engi
     duplicatePolicy: overrides.duplicatePolicy ?? 'rename',
     monitorClipboard: overrides.monitorClipboard ?? true,
     minimizeToTray: overrides.minimizeToTray ?? true,
+    launchAtStartup: overrides.launchAtStartup ?? false,
     enableBrowserIntegration: overrides.enableBrowserIntegration ?? true,
     browserBridgePort: overrides.browserBridgePort ?? 45821,
     enabledBrowsers: overrides.enabledBrowsers ?? {
@@ -301,6 +302,19 @@ export class DownloadEngine extends EventEmitter {
 
   async resumeDownload(id: string): Promise<DownloadRecord> {
     return this.startDownload(id);
+  }
+
+  async updateDownloadUrl(
+    id: string,
+    newUrl: string,
+    resumeAfter = true
+  ): Promise<DownloadRecord> {
+    const task = this.requireTask(id);
+    const updated = await task.updateUrl(newUrl);
+    if (resumeAfter) {
+      return this.startDownload(id);
+    }
+    return updated;
   }
 
   async cancelDownload(id: string, removePartialFiles = true): Promise<void> {
