@@ -5,6 +5,7 @@ import path from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { resolveCategoryByFileName, resolveCategoryFolder } from './categories';
+import { downloadHlsStream, isHlsUrlOrMime } from './hlsDownloader';
 import { probeRemoteFile } from './httpProbe';
 import { MetadataStore } from './metadataStore';
 import { createProxyDispatcher } from './proxyDispatcher';
@@ -46,6 +47,8 @@ export class DownloadTask extends EventEmitter {
   private speedSamples: SpeedSample[] = [];
   private progressTimer: NodeJS.Timeout | null = null;
   private activeConnections = 0;
+  private hlsPercent: number | null = null;
+  private hlsDownloadedBytes = 0;
 
   constructor(
     record: DownloadRecord,
@@ -92,13 +95,17 @@ export class DownloadTask extends EventEmitter {
 
   getProgress(): DownloadProgress {
     const totalSize = this.record.totalSize;
-    const downloadedBytes = this.computeDownloadedBytes();
+    const downloadedBytes = this.record.isHls
+      ? this.hlsDownloadedBytes || this.record.downloadedBytes
+      : this.computeDownloadedBytes();
     const percent =
-      totalSize && totalSize > 0
-        ? Math.min(100, Number(((downloadedBytes / totalSize) * 100).toFixed(2)))
-        : this.record.status === 'completed'
-          ? 100
-          : 0;
+      this.record.isHls && this.hlsPercent !== null
+        ? this.hlsPercent
+        : totalSize && totalSize > 0
+          ? Math.min(100, Number(((downloadedBytes / totalSize) * 100).toFixed(2)))
+          : this.record.status === 'completed'
+            ? 100
+            : 0;
     const speedBytesPerSec = this.computeSpeed();
     const etaSeconds =
       totalSize && totalSize > 0 && speedBytesPerSec > 0
@@ -246,6 +253,42 @@ export class DownloadTask extends EventEmitter {
       await this.setStatus('downloading');
       this.startProgressTimer();
 
+      if (this.record.isHls) {
+        this.hlsPercent = 0;
+        this.hlsDownloadedBytes = 0;
+        this.activeConnections = Math.max(1, Math.min(this.record.connections || 4, 6));
+        const hlsResult = await downloadHlsStream({
+          taskId: this.record.id,
+          url: this.record.finalUrl || this.record.url,
+          tempDir: this.record.tempDir,
+          destinationPath: this.record.destinationPath,
+          connections: this.record.connections || this.config.defaultConnections,
+          userAgent: this.record.userAgent ?? this.config.userAgent,
+          auth: this.record.auth,
+          headers: this.record.headers,
+          proxy: this.config.proxy,
+          rateLimiter: this.rateLimiter,
+          signal,
+          onProgress: (info) => {
+            this.hlsDownloadedBytes = info.downloadedBytes;
+            this.record.downloadedBytes = info.downloadedBytes;
+            this.hlsPercent =
+              info.totalSegments > 0
+                ? Math.min(100, Number(((info.completedSegments / info.totalSegments) * 100).toFixed(2)))
+                : 0;
+          },
+        });
+        this.record.totalSize = hlsResult.totalBytes;
+        this.record.downloadedBytes = hlsResult.totalBytes;
+        this.hlsPercent = 100;
+        this.record.completedAt = new Date().toISOString();
+        this.record.error = undefined;
+        await this.setStatus('completed');
+        this.emitProgress();
+        this.emit('completed', this.getRecord());
+        return this.getRecord();
+      }
+
       await Promise.all(
         this.record.segments.map((segment) => this.downloadSegmentWithRetry(segment, signal))
       );
@@ -305,14 +348,21 @@ export class DownloadTask extends EventEmitter {
       signal,
     });
 
-    const chosenFileName = this.record.fileName
+    let chosenFileName = this.record.fileName
       ? sanitizeFileName(this.record.fileName)
       : info.fileName;
+
+    const isHls = isHlsUrlOrMime(info.finalUrl || this.record.url, info.mimeType);
+    if (isHls && chosenFileName.toLowerCase().endsWith('.m3u8')) {
+      chosenFileName = `${chosenFileName.slice(0, -5) || 'video'}.ts`;
+    }
 
     const resolvedCategory =
       this.record.autoCategory === false
         ? this.record.category
-        : resolveCategoryByFileName(chosenFileName, this.config.categories).id;
+        : isHls
+          ? 'video'
+          : resolveCategoryByFileName(chosenFileName, this.config.categories).id;
 
     const targetDir =
       this.record.autoDestinationDir === false && this.record.destinationDir
@@ -337,8 +387,9 @@ export class DownloadTask extends EventEmitter {
     this.record.category = resolvedCategory;
     this.record.destinationDir = targetDir;
     this.record.destinationPath = resolvedPath.destinationPath;
-    this.record.totalSize = info.totalSize;
-    this.record.acceptRanges = info.acceptRanges;
+    this.record.totalSize = isHls ? null : info.totalSize;
+    this.record.acceptRanges = isHls ? false : info.acceptRanges;
+    this.record.isHls = isHls;
     this.record.etag = info.etag;
     this.record.lastModified = info.lastModified;
 
@@ -590,6 +641,9 @@ export class DownloadTask extends EventEmitter {
   }
 
   private computeDownloadedBytes(): number {
+    if (this.record.isHls) {
+      return this.hlsDownloadedBytes || this.record.downloadedBytes;
+    }
     return this.record.segments.reduce((acc, s) => acc + s.downloaded, 0);
   }
 

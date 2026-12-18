@@ -123,6 +123,7 @@ export interface DownloadRecord {
   totalSize: number | null;
   downloadedBytes: number;
   acceptRanges: boolean;
+  isHls?: boolean;
   status: DownloadStatus;
   connections: number;
   segments: DownloadSegment[];

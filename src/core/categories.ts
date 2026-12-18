@@ -30,7 +30,7 @@ export const DEFAULT_CATEGORIES: CategoryRule[] = [
   {
     id: 'video',
     name: 'Video',
-    extensions: ['.mp4', '.mkv', '.avi', '.mov', '.wmv', '.flv', '.webm', '.mpeg', '.mpg', '.3gp'],
+    extensions: ['.mp4', '.mkv', '.avi', '.mov', '.wmv', '.flv', '.webm', '.mpeg', '.mpg', '.3gp', '.ts'],
     subFolder: 'Video',
   },
   {

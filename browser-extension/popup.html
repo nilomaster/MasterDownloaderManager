@@ -5,7 +5,7 @@
     <title>Master Download Manager</title>
     <style>
       body {
-        width: 270px;
+        width: 310px;
         margin: 0;
         padding: 12px;
         font-family: 'Segoe UI', Tahoma, sans-serif;
@@ -46,6 +46,38 @@
         margin: 8px 0;
         cursor: pointer;
       }
+      .media-section {
+        margin-top: 10px;
+        padding-top: 8px;
+        border-top: 1px solid #e5e7eb;
+      }
+      .media-item {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+        padding: 5px 6px;
+        margin-top: 5px;
+        background: #ffffff;
+        border: 1px solid #d1d5db;
+        border-radius: 4px;
+      }
+      .media-name {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        max-width: 190px;
+        font-size: 11px;
+      }
+      .media-btn {
+        padding: 3px 8px;
+        background: #2563eb;
+        color: #ffffff;
+        border: none;
+        border-radius: 3px;
+        cursor: pointer;
+        font-size: 11px;
+      }
       .hint {
         margin-top: 10px;
         font-size: 11px;
@@ -69,6 +101,13 @@
       <input type="checkbox" id="opt-autostart" />
       <span>Iniciar download sem confirmar</span>
     </label>
+
+    <div class="media-section">
+      <strong>Videos / Streams nesta aba:</strong>
+      <div id="media-list" style="color: #6b7280; font-size: 11px; margin-top: 4px;">
+        Nenhum stream (.m3u8) detectado nesta aba.
+      </div>
+    </div>
 
     <div class="hint">
       Dica: voce tambem pode clicar com o botao direito em qualquer link e escolher
