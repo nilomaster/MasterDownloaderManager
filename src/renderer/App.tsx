@@ -50,6 +50,7 @@ export const App: React.FC = () => {
   const [showBrowsersModal, setShowBrowsersModal] = useState(false);
   const [autoLimitBytes, setAutoLimitBytes] = useState<number>(0);
   const [detailsId, setDetailsId] = useState<string | null>(null);
+  const [detailsRefreshMode, setDetailsRefreshMode] = useState(false);
   const [openMenu, setOpenMenu] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [contextMenu, setContextMenu] = useState<{
@@ -698,9 +699,14 @@ export const App: React.FC = () => {
 
       {detailsRecord && (
         <DetailsModal
+          key={`${detailsRecord.id}-${detailsRefreshMode ? 'refresh' : 'view'}`}
           record={detailsRecord}
           progress={progressMap[detailsRecord.id]}
-          onClose={() => setDetailsId(null)}
+          startInRefreshMode={detailsRefreshMode}
+          onClose={() => {
+            setDetailsId(null);
+            setDetailsRefreshMode(false);
+          }}
           onPause={(id) => void window.mdmApi.pauseDownload(id)}
           onResume={(id) => void window.mdmApi.resumeDownload(id)}
           onOpenFolder={(p) => void window.mdmApi.openFolder(p)}
@@ -784,11 +790,26 @@ export const App: React.FC = () => {
             onClick={() => {
               const id = contextMenu.record.id;
               setContextMenu(null);
+              setDetailsRefreshMode(false);
               setDetailsId(id);
             }}
           >
             Detalhes
           </div>
+
+          {contextMenu.record.status !== 'completed' && (
+            <div
+              className="context-menu-item"
+              onClick={() => {
+                const id = contextMenu.record.id;
+                setContextMenu(null);
+                setDetailsRefreshMode(true);
+                setDetailsId(id);
+              }}
+            >
+              Atualizar URL expirada...
+            </div>
+          )}
 
           <div className="context-menu-sep" />
 

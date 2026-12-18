@@ -1,6 +1,7 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, shell } from 'electron';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { computeFileChecksums } from '../core/checksum';
 import { createDefaultConfig, DownloadEngine } from '../core/downloadEngine';
 import { QueueScheduler } from '../core/queueScheduler';
 import { BrowserId, DownloadOptions, DownloadProgress, EngineConfig } from '../core/types';
@@ -130,6 +131,14 @@ function registerIpcHandlers(): void {
   ipcMain.handle('mdm:start-download', (_evt, id: string) => getEngine().startDownload(id));
   ipcMain.handle('mdm:pause-download', (_evt, id: string) => getEngine().pauseDownload(id));
   ipcMain.handle('mdm:resume-download', (_evt, id: string) => getEngine().resumeDownload(id));
+  ipcMain.handle(
+    'mdm:refresh-url',
+    (_evt, id: string, newUrl: string, resumeAfter = true) =>
+      getEngine().updateDownloadUrl(id, newUrl, resumeAfter)
+  );
+  ipcMain.handle('mdm:compute-checksums', (_evt, filePath: string) =>
+    computeFileChecksums(filePath)
+  );
   ipcMain.handle('mdm:pause-all', () => pauseAllDownloads());
 
   ipcMain.handle('mdm:remove-download', (_evt, id: string, deleteFile = false) =>
@@ -157,6 +166,12 @@ function registerIpcHandlers(): void {
       await browserBridge?.start().catch(() => undefined);
     } else {
       await browserBridge?.stop().catch(() => undefined);
+    }
+    if (process.platform === 'win32') {
+      app.setLoginItemSettings({
+        openAtLogin: merged.launchAtStartup,
+        args: ['--hidden'],
+      });
     }
     return merged;
   });
@@ -220,11 +235,14 @@ function registerIpcHandlers(): void {
 async function createWindow(): Promise<void> {
   Menu.setApplicationMenu(null);
 
+  const startHidden = process.argv.includes('--hidden');
+
   mainWindow = new BrowserWindow({
     width: 1120,
     height: 680,
     minWidth: 880,
     minHeight: 520,
+    show: !startHidden,
     title: 'Master Download Manager',
     icon: createTrayIcon(),
     backgroundColor: '#f3f3f3',
