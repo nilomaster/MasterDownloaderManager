@@ -1,4 +1,5 @@
-import { DownloadAuth, RemoteFileInfo } from './types';
+import { createProxyDispatcher } from './proxyDispatcher';
+import { DownloadAuth, ProxyConfig, RemoteFileInfo } from './types';
 import { buildRequestHeaders, extractFileName } from './utils';
 
 export interface ProbeOptions {
@@ -6,6 +7,7 @@ export interface ProbeOptions {
   userAgent: string;
   auth?: DownloadAuth;
   headers?: Record<string, string>;
+  proxy?: ProxyConfig;
   timeoutMs: number;
   signal?: AbortSignal;
 }
@@ -45,15 +47,18 @@ export async function probeRemoteFile(options: ProbeOptions): Promise<RemoteFile
     auth: options.auth,
     headers: options.headers,
   });
+  const dispatcher = createProxyDispatcher(options.proxy, options.url);
 
   // First try HEAD request to avoid downloading payload
   try {
-    const headResp = await fetch(options.url, {
+    const headInit = {
       method: 'HEAD',
       headers: baseHeaders,
       redirect: 'follow',
       signal: combineSignals(options.timeoutMs, options.signal),
-    });
+      ...(dispatcher ? { dispatcher } : {}),
+    };
+    const headResp = await fetch(options.url, headInit as RequestInit);
 
     if (headResp.ok) {
       const finalUrl = headResp.url || options.url;
@@ -91,12 +96,14 @@ export async function probeRemoteFile(options: ProbeOptions): Promise<RemoteFile
     range: 'bytes=0-0',
   });
 
-  const getResp = await fetch(options.url, {
+  const getInit = {
     method: 'GET',
     headers: rangeHeaders,
     redirect: 'follow',
     signal: combineSignals(options.timeoutMs, options.signal),
-  });
+    ...(dispatcher ? { dispatcher } : {}),
+  };
+  const getResp = await fetch(options.url, getInit as RequestInit);
 
   // Cancel body immediately so we do not pull the whole file during probing
   if (getResp.body) {
