@@ -231,3 +231,71 @@ extApi.downloads.onDeterminingFilename?.addListener((item) => {
     cancelAndEraseImmediate(item.id);
   }
 });
+
+// Detect HLS (.m3u8) and direct video streams per tab
+async function recordDetectedMedia(tabId, mediaItem) {
+  if (typeof tabId !== 'number' || tabId < 0) return;
+  try {
+    const data = await extApi.storage.local.get({ detectedMediaByTab: {} });
+    const map = data.detectedMediaByTab || {};
+    const list = Array.isArray(map[tabId]) ? map[tabId] : [];
+    if (list.some((item) => item.url === mediaItem.url)) {
+      return;
+    }
+    const updated = [mediaItem, ...list].slice(0, 12);
+    map[tabId] = updated;
+    await extApi.storage.local.set({ detectedMediaByTab: map });
+    extApi.action?.setBadgeText?.({ text: String(updated.length), tabId });
+    extApi.action?.setBadgeBackgroundColor?.({ color: '#16a34a', tabId });
+  } catch {
+    // Ignore storage error
+  }
+}
+
+function isMediaStreamResponse(url, headers) {
+  const lowerUrl = url.toLowerCase();
+  if (lowerUrl.includes('.m3u8')) {
+    return { kind: 'HLS (.m3u8)', isHls: true };
+  }
+  const ctHeader = (headers || []).find((h) => h.name && h.name.toLowerCase() === 'content-type');
+  const ct = (ctHeader?.value || '').toLowerCase();
+  if (ct.includes('mpegurl')) {
+    return { kind: 'HLS (.m3u8)', isHls: true };
+  }
+  if (ct.startsWith('video/mp4') || ct.startsWith('video/webm')) {
+    return { kind: ct.split(';')[0], isHls: false };
+  }
+  return null;
+}
+
+extApi.webRequest?.onResponseStarted?.addListener(
+  (details) => {
+    if (details.tabId < 0 || !details.url.startsWith('http')) return;
+    if (details.url.startsWith('http://127.0.0.1:45821')) return;
+    const match = isMediaStreamResponse(details.url, details.responseHeaders);
+    if (!match) return;
+
+    void recordDetectedMedia(details.tabId, {
+      url: details.url,
+      kind: match.kind,
+      isHls: match.isHls,
+      title: details.url.split('/').pop()?.split('?')[0] || 'video.ts',
+      detectedAt: Date.now()
+    });
+  },
+  { urls: ['http://*/*', 'https://*/*'] },
+  ['responseHeaders']
+);
+
+extApi.tabs?.onRemoved?.addListener(async (tabId) => {
+  try {
+    const data = await extApi.storage.local.get({ detectedMediaByTab: {} });
+    const map = data.detectedMediaByTab || {};
+    if (map[tabId]) {
+      delete map[tabId];
+      await extApi.storage.local.set({ detectedMediaByTab: map });
+    }
+  } catch {
+    // Ignore
+  }
+});
