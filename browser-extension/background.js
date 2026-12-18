@@ -254,6 +254,11 @@ async function recordDetectedMedia(tabId, mediaItem) {
 
 function isMediaStreamResponse(url, headers) {
   const lowerUrl = url.toLowerCase();
+  const pathPart = lowerUrl.split('?')[0];
+  // Skip individual HLS/DASH media chunks; capture the playlist (.m3u8) or full video instead
+  if (pathPart.endsWith('.m4s') || pathPart.endsWith('.ts')) {
+    return null;
+  }
   if (lowerUrl.includes('.m3u8')) {
     return { kind: 'HLS (.m3u8)', isHls: true };
   }
@@ -298,4 +303,39 @@ extApi.tabs?.onRemoved?.addListener(async (tabId) => {
   } catch {
     // Ignore
   }
+});
+
+extApi.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (!message || typeof message !== 'object') {
+    return false;
+  }
+
+  if (message.type === 'GET_TAB_MEDIA') {
+    const tabId = sender.tab?.id;
+    if (typeof tabId !== 'number') {
+      sendResponse({ media: [] });
+      return false;
+    }
+    extApi.storage.local
+      .get({ detectedMediaByTab: {} })
+      .then((data) => {
+        const map = data.detectedMediaByTab || {};
+        sendResponse({ media: Array.isArray(map[tabId]) ? map[tabId] : [] });
+      })
+      .catch(() => sendResponse({ media: [] }));
+    return true;
+  }
+
+  if (message.type === 'DOWNLOAD_MEDIA_URL') {
+    sendToDesktopApp({
+      url: message.url,
+      referrer: message.referrer,
+      autoStart: cachedState.autoStart
+    })
+      .then((ok) => sendResponse({ ok }))
+      .catch(() => sendResponse({ ok: false }));
+    return true;
+  }
+
+  return false;
 });

@@ -243,15 +243,21 @@ async function createWindow(): Promise<void> {
     height: 680,
     minWidth: 880,
     minHeight: 520,
-    show: !startHidden,
+    show: false,
     title: 'Master Download Manager',
     icon: createTrayIcon(),
-    backgroundColor: '#f3f3f3',
+    backgroundColor: '#f5f6f8',
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
     },
+  });
+
+  mainWindow.once('ready-to-show', () => {
+    if (!startHidden) {
+      mainWindow?.show();
+    }
   });
 
   mainWindow.on('close', (event) => {

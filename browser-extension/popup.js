@@ -66,10 +66,16 @@ async function renderTabMedia(autoStart) {
 document.addEventListener('DOMContentLoaded', async () => {
   const enabledBox = document.getElementById('opt-enabled');
   const autoStartBox = document.getElementById('opt-autostart');
+  const videoPanelBox = document.getElementById('opt-videopanel');
 
-  const stored = await extApi.storage.local.get({ enabled: true, autoStart: false });
+  const stored = await extApi.storage.local.get({
+    enabled: true,
+    autoStart: false,
+    showVideoPanel: true
+  });
   enabledBox.checked = Boolean(stored.enabled);
   autoStartBox.checked = Boolean(stored.autoStart);
+  videoPanelBox.checked = Boolean(stored.showVideoPanel);
 
   enabledBox.addEventListener('change', () => {
     void extApi.storage.local.set({ enabled: enabledBox.checked });
@@ -77,6 +83,10 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   autoStartBox.addEventListener('change', () => {
     void extApi.storage.local.set({ autoStart: autoStartBox.checked });
+  });
+
+  videoPanelBox.addEventListener('change', () => {
+    void extApi.storage.local.set({ showVideoPanel: videoPanelBox.checked });
   });
 
   await checkStatus();
